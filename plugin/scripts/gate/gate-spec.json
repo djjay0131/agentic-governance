@@ -3,6 +3,8 @@
   "version": "0.10.0",
   "description": "Platform-neutral description of the enforced governance gate installed on an adopter's default branch.",
   "defaultBranch": "main",
+  "protectedDefaultBranch": true,
+  "pullRequestRequired": true,
   "requiredStatusCheckContext": "governance-gate",
   "requiredPullRequestReviews": {
     "requiredApprovingReviewCount": 1,

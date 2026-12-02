@@ -35,7 +35,9 @@ jobs:
         with:
           repository: djjay0131/agentic-governance
           ref: ${{ inputs.canon-ref }}
-          path: .agentic-governance
+          # Outside the caller workspace, so the caller's governance-links scan
+          # does not walk canon's own tree.
+          path: ${{ runner.temp }}/agentic-governance
           fetch-depth: 1
 
       - name: Set up Node
@@ -48,7 +50,7 @@ jobs:
         # not match the VERSION file at canon-ref. A repo is only on the version
         # it pins, and canon only guarantees the shape it published.
         env:
-          CANON_DIR: .agentic-governance
+          CANON_DIR: ${{ runner.temp }}/agentic-governance
           DELTA: llm/governance/governance-delta.md
         run: |
           set -euo pipefail
@@ -74,5 +76,6 @@ jobs:
 
       - name: Run governance checks
         env:
+          CANON_DIR: ${{ runner.temp }}/agentic-governance
           CHECK_ARGS: ${{ inputs.check-args }}
-        run: node .agentic-governance/plugin/scripts/governance-checks.mjs $CHECK_ARGS
+        run: node "$CANON_DIR/plugin/scripts/governance-checks.mjs" $CHECK_ARGS
