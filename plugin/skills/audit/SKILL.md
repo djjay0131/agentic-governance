@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Audit the current repo's compliance with agentic-governance - delta freshness, version pinning, repository layout and the two-plane rule, ADR coverage, orphan decisions, branch protection, label taxonomy (incl. gov-levels), PR level declarations, L0 allowlist format, steward activation consistency, governance checks, memory-bank currency. Produces a findings report; fixes only on request.
+description: Audit the current repo's compliance with agentic-governance - delta freshness, version pinning, repository layout and the two-plane rule, ADR coverage, orphan decisions, branch protection, the installed gate (verify), label taxonomy (incl. gov-levels), PR level declarations, L0 allowlist format, steward activation consistency, governance checks, memory-bank currency. Produces a findings report; fixes only on request.
 argument-hint: "[repo-path (default: cwd)]"
 allowed-tools: Read, Glob, Grep, Bash
 ---
@@ -67,7 +67,7 @@ uses: an absent slot is not a violation, an undeclared path is.
      merged by the human owner). ACTIVE without both references is a
      **blocking** finding.
 
-6. **Governance checks.** Three questions. The second is the one that
+6. **Governance checks.** Four questions. The second is the one that
    matters, and this check used to omit it.
 
    a. **Is a command declared?** A missing declaration on a repo that has
@@ -88,6 +88,16 @@ uses: an absent slot is not a violation, an undeclared path is.
 
    c. **Does it pass?** Run it (default mode, and again with `--layout`) and
       report failures. Flag a declared command that errors.
+
+   d. **Is the gate installed and verified?** From v0.10, run
+      `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate/gate.mjs" verify --repo
+      <owner>/<name>` (from a bare checkout, the same script under the
+      canon checkout) and **report its full PASS/FAIL output**. A governed
+      repo without a verified gate is a finding: a wired-but-advisory check
+      is not an enforced gate, and a repo records a version as installed
+      only after `verify` passes. A 403 is **`platform cannot enforce`** and
+      a finding; a 404 is **not protected** and a finding. Report either
+      honestly — never as a passing SKIP.
 
    Report (b) as **blocking** where the repo's delta claims the Issue → branch
    → PR flow is enforced — that claim is false without automation — and as

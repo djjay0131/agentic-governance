@@ -24,7 +24,7 @@ follow-up section, not here.
 | # | Feature | Status | One-liner |
 |---|---------|--------|-----------|
 | G-1 | Model selection for delegated agents | BACKLOG | Govern *which model* a subagent runs on, the way Modes 1–3 already govern how many agents and what shape. |
-| G-2 | `establish` should make governance checks a *required* status check | BACKLOG | The skill wires the check, then leaves it advisory — so no adopted repo actually blocks a merge on it. |
+| G-2 | `establish` should make governance checks a *required* status check | IMPLEMENTED | The skill wires the check, then leaves it advisory — so no adopted repo actually blocks a merge on it. Built as the [governance gate](../specs/2026-12-02-governance-gate-design.md). |
 | G-3 | Human verification of claims | SPECIFIED | The package governs *process* exhaustively and *outcome* nowhere — an agent's own say-so is what marks work complete. |
 | G-5 | Security baseline for adopters | BACKLOG (candidate) | SSDF and OpenSSF Scorecard are the weakest-covered sources in the standards pilot; most items could be installed by `establish` and checked. |
 | G-6 | Governance measurement | BACKLOG (candidate) | The canon claims to spend human review only where it changes meaning, and measures nothing that would show it. |
@@ -105,6 +105,9 @@ key against).
 ---
 
 ## G-2 · `establish` should make governance checks a required status check
+
+Status: **IMPLEMENTED** — built in v0.10.0. Design:
+[`2026-12-02-governance-gate-design.md`](../specs/2026-12-02-governance-gate-design.md).
 
 **Problem.** `establish` step 8 configures branch protection (PRs
 required, no force pushes or deletions, conversation resolution) and

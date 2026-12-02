@@ -3,7 +3,7 @@
 Status: Draft
 Last updated: 2026-11-09
 Owner: Project owner
-Describes: agentic-governance v0.9.1 (`VERSION`), plus the open G-3 slice in PR #31 where noted
+Describes: agentic-governance v0.10.0 (`VERSION`), plus the open G-3 slice in PR #31 where noted
 
 > **This is a derived view.** It explains the canon; it does not add to it.
 > Every rule below is stated, with its authority, in the `llm/` documents
@@ -235,7 +235,7 @@ There are four kinds of enforcement. They are not equally strong.
 
 | Tier | Mechanism | What it covers |
 |---|---|---|
-| Platform | GitHub branch protection and required status checks, set by `establish` step 10 where the plan allows | PRs required on `main`; no force push or deletion; conversation resolution; the governance-check job blocks merge (only where it is a *required* check, see backlog G-2) |
+| Platform | The governance gate: GitHub branch protection and required status checks, installed by `establish` step 10 (`gate files` then, after merge, `gate protect`) | PRs required on `main`; 1 approving review and code-owner review; stale approvals dismissed; conversation resolution; no force push or deletion; the `governance-gate` context blocks merge; `delete_branch_on_merge`. `gate verify` reads the live result; a 403 is recorded as `platform cannot enforce`, never a passing SKIP |
 | Deterministic | `governance-checks.mjs` | `governance-links` (every relative `.md` link resolves); `adr-index` (index matches ADR files and statuses); `adr-status` (valid status; a status flip changes only the status line); `layout` (declared paths exist, no source-of-truth files under `docs/`); `l0-paths` (every changed path allowlisted and diff shape respected, allowlist read from `origin/main`); `cert-present` (certification block and seven checked declarations) |
 | Agent procedure | `audit` skill, steward and auditor charters | Twelve audit checks (version drift, ADR health and orphan-decision scan, direct commits to `main`, one level label per PR, allowlist syntax, steward status consistency, CI actually running the checks, GitHub surface, stale branches, memory-bank currency, control-plane files under `docs/`, documentation headers) |
 | Convention | Everything else | Whether a change is truly meaning-preserving; whether the audit session was really independent; artifact ordering on the PR; the content quality of reviews |
@@ -269,11 +269,14 @@ where the canon says an AI may not act alone.
 
 ## 10. What it does not do yet
 
-The canon names three of its own gaps in `llm/features/BACKLOG.md`.
+The canon names its open gaps in `llm/features/BACKLOG.md`.
 
 - **G-1:** it governs how many agents run, but not which model they run on.
-- **G-2:** `establish` wires the check into CI but does not make it a
-  required status check, so a red PR can still merge in adopting repos.
+- **G-2 (implemented in v0.10.0):** `establish` used to wire the check into CI
+  without making it a required status check. The governance gate now installs
+  the caller workflow and required context, and `gate verify` proves the live
+  settings. Where a platform refuses (403), the delta records `platform cannot
+  enforce` rather than claiming the gate.
 - **G-3:** it governs process, not outcome. An agent can still tick its own
   acceptance criterion. A first vertical slice is open as PR #31.
 

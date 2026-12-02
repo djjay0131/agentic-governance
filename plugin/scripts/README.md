@@ -300,3 +300,5 @@ records its own platform's enforcement reality.
   script reads, including §Repository Layout.
 - `plugin/agents/repository-steward.md` — steward duties, including
   running these checks.
+- `plugin/scripts/gate/README.md` — the gate installer/verifier that makes
+  these checks a required status check (backlog G-2).
