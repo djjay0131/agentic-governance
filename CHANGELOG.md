@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.10.0 — 2026-12-02
+
+### The gate was advisory because nothing required it
+v0.9.1 named the gap (backlog G-2): `establish` wired the governance check into
+CI and never made it a required status check, so a red PR merged anyway. v0.10
+ships the installer, a reusable workflow, and a verifier.
+
+- **`plugin/scripts/gate/gate.mjs`** has four commands: `plan` (read-only
+  preview), `files` (caller workflow and managed CODEOWNERS block), `protect`
+  (branch protection and `delete_branch_on_merge`, then verify), and `verify`
+  (live settings compared to the spec, PASS/FAIL per piece).
+- **`gate-spec.json`** is platform-neutral. Owned paths come from the delta,
+  never hardcoded: every declared control-plane slot plus the delta,
+  `.github/`, `AGENTS.md`, and `CLAUDE.md`; the artifacts slot is data plane
+  and excluded. Admin enforcement stays off by default because all agent
+  sessions use the owner's token and the owner cannot approve his own PRs.
+- **The reusable workflow** checks out the caller (`fetch-depth: 0`), checks out
+  canon at a full commit SHA, fails the pin check when the caller delta's
+  `Governance:` major.minor disagrees with canon's `VERSION`, and runs the
+  canonical checker. Its job name is the required context.
+- **`establish` installs in two phases** — `files` inside the upgrade PR and
+  `protect` after it merges, with one user approval per repo. A repo records a
+  version as installed only after `verify` passes.
+
+### Workflow first, required check second — enforced, not documented
+The v0.9.1 entry recorded the ordering trap. `protect` now refuses unless the
+required context has already reported on the default-branch head. Requiring it
+earlier makes GitHub treat it as permanently pending and blocks every merge,
+including the one that would fix it.
+
+### A 403 is a failure, not a quiet SKIP
+`verify` reads the live settings back. A 403 is `FAIL — platform cannot
+enforce` and a 404 is `FAIL — not protected`; neither prints a passing SKIP.
+GitLab and Azure DevOps exit non-zero with `driver not implemented` rather than
+falling back to a weaker check.
+
+### Tests that never touch a real repository
+`plugin/scripts/gate/gate.test.mjs` runs the real CLI against a fake `gh`
+injected through `GATE_GH` and scratch git repos. The suite covers the
+read-only plan, the idempotent files writer, non-default owned paths, the
+protect refusal and payload, dry-run, the 403/404 verify failures, single-piece
+drift, the unimplemented platforms, and the 40-character SHA pin. It is wired
+into `.github/workflows/ci.yml`.
+
 ## 0.9.1 — 2026-09-18
 
 ### `audit` check 6 passed repos that ran no checks at all
