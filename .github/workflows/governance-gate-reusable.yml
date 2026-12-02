@@ -1,0 +1,78 @@
+name: governance-gate
+
+# Reusable workflow called by an adopter's governance-gate.yml. The caller pins
+# both the workflow and canon-ref by full commit SHA. See
+# llm/specs/2026-12-02-governance-gate-design.md.
+
+on:
+  workflow_call:
+    inputs:
+      canon-ref:
+        description: Full 40-character commit SHA of agentic-governance to run.
+        required: true
+        type: string
+      check-args:
+        description: Arguments passed to governance-checks.mjs.
+        required: false
+        default: --layout
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  governance-gate:
+    name: governance-gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out calling repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # governance-checks' adr-status diffs against the base
+
+      - name: Check out agentic-governance at canon-ref
+        uses: actions/checkout@v4
+        with:
+          repository: djjay0131/agentic-governance
+          ref: ${{ inputs.canon-ref }}
+          path: .agentic-governance
+          fetch-depth: 1
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Pin check
+        # Fail when the calling repo's delta Governance: pin (major.minor) does
+        # not match the VERSION file at canon-ref. A repo is only on the version
+        # it pins, and canon only guarantees the shape it published.
+        env:
+          CANON_DIR: .agentic-governance
+          DELTA: llm/governance/governance-delta.md
+        run: |
+          set -euo pipefail
+          if [ ! -f "$DELTA" ]; then
+            echo "FAIL pin: no governance delta at $DELTA"
+            exit 1
+          fi
+          pin=$(grep -m1 '^Governance:' "$DELTA" | grep -oE 'v?[0-9]+\.[0-9]+' | head -n1 | sed 's/^v//' || true)
+          canon=$(tr -d '[:space:]' < "$CANON_DIR/VERSION" | grep -oE '^[0-9]+\.[0-9]+' || true)
+          if [ -z "$pin" ]; then
+            echo "FAIL pin: no Governance: vMAJOR.MINOR pin in $DELTA"
+            exit 1
+          fi
+          if [ -z "$canon" ]; then
+            echo "FAIL pin: canon VERSION at $CANON_DIR is not MAJOR.MINOR"
+            exit 1
+          fi
+          if [ "$pin" != "$canon" ]; then
+            echo "FAIL pin: delta pins v$pin but canon at ${{ inputs.canon-ref }} is v$canon"
+            exit 1
+          fi
+          echo "PASS pin: delta pins v$pin matching canon v$canon"
+
+      - name: Run governance checks
+        env:
+          CHECK_ARGS: ${{ inputs.check-args }}
+        run: node .agentic-governance/plugin/scripts/governance-checks.mjs $CHECK_ARGS
