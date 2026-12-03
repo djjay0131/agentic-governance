@@ -35,15 +35,33 @@ jobs:
         with:
           fetch-depth: 0 # governance-checks' adr-status diffs against the base
 
+      - name: Validate canon-ref
+        # The caller pins canon by full commit SHA. Refuse anything else before
+        # any git call, so a branch or tag can never slip through a later step.
+        env:
+          CANON_REF: ${{ inputs.canon-ref }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$CANON_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "FAIL canon-ref: expected a full 40-character lowercase hex commit SHA, got '$CANON_REF'"
+            exit 1
+          fi
+          echo "PASS canon-ref: $CANON_REF is a full commit SHA"
+
       - name: Check out agentic-governance at canon-ref
-        uses: actions/checkout@v4
-        with:
-          repository: djjay0131/agentic-governance
-          ref: ${{ inputs.canon-ref }}
-          # Outside the caller workspace, so the caller's governance-links scan
-          # does not walk canon's own tree.
-          path: ${{ runner.temp }}/agentic-governance
-          fetch-depth: 1
+        # Plain git, not actions/checkout: checkout refuses a path outside the
+        # caller workspace, and canon must live at runner.temp so the caller's
+        # governance-links scan does not walk canon's own tree. The input is
+        # passed through the environment and never interpolated into the script.
+        env:
+          CANON_REF: ${{ inputs.canon-ref }}
+          CANON_DIR: ${{ runner.temp }}/agentic-governance
+        run: |
+          set -euo pipefail
+          git init -q "$CANON_DIR"
+          git -C "$CANON_DIR" remote add origin https://github.com/djjay0131/agentic-governance.git
+          git -C "$CANON_DIR" fetch --depth 1 origin "$CANON_REF"
+          git -C "$CANON_DIR" checkout -q --detach FETCH_HEAD
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -56,6 +74,7 @@ jobs:
         # it pins, and canon only guarantees the shape it published.
         env:
           CANON_DIR: ${{ runner.temp }}/agentic-governance
+          CANON_REF: ${{ inputs.canon-ref }}
           DELTA: ${{ inputs.delta-path }}
         run: |
           set -euo pipefail
@@ -74,7 +93,7 @@ jobs:
             exit 1
           fi
           if [ "$pin" != "$canon" ]; then
-            echo "FAIL pin: delta pins v$pin but canon at ${{ inputs.canon-ref }} is v$canon"
+            echo "FAIL pin: delta pins v$pin but canon at $CANON_REF is v$canon"
             exit 1
           fi
           echo "PASS pin: delta pins v$pin matching canon v$canon"

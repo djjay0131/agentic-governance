@@ -545,5 +545,85 @@ const baseProtection = () => ({
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+// ---------------------------------------------------------------------------
+// (L) The reusable workflow never checks anything out outside the workspace,
+// never interpolates an input into a run script, and fetches canon by the
+// canon-ref input. These are the defects a live run found: actions/checkout
+// refused `path: ${{ runner.temp }}/agentic-governance` because it is outside
+// the caller workspace, and nothing in this suite executed the workflow text.
+// ---------------------------------------------------------------------------
+{
+  const reusable = fs.readFileSync(REUSABLE, 'utf8');
+
+  const stepBlocks = (yaml) => {
+    const marker = '\n    steps:\n';
+    const at = yaml.indexOf(marker);
+    if (at === -1) return [];
+    const body = yaml.slice(at + marker.length);
+    const starts = [...body.matchAll(/^      - /gm)].map((m) => m.index);
+    return starts.map((s, i) => body.slice(s, i + 1 < starts.length ? starts[i + 1] : body.length));
+  };
+
+  const runScripts = (block) => {
+    const lines = block.split('\n');
+    const scripts = [];
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/^(\s+)run:\s*(.*)$/);
+      if (!m) continue;
+      const indent = m[1].length;
+      const inline = m[2];
+      if (inline && inline !== '|' && inline !== '>') {
+        scripts.push(inline);
+        continue;
+      }
+      const body = [];
+      for (let j = i + 1; j < lines.length; j++) {
+        const line = lines[j];
+        if (line.trim() === '') {
+          body.push('');
+          continue;
+        }
+        if (line.match(/^(\s*)/)[1].length <= indent) break;
+        body.push(line);
+      }
+      scripts.push(body.join('\n'));
+    }
+    return scripts;
+  };
+
+  const blocks = stepBlocks(reusable);
+  const checkoutBlocks = blocks.filter((b) => /uses:\s*actions\/checkout/.test(b));
+  const badCheckoutPaths = checkoutBlocks
+    .map((b) => (b.match(/^\s+path:\s*(\S.*)$/m) || [])[1])
+    .filter(Boolean)
+    .filter((p) => {
+      const v = p.trim();
+      return v.includes('runner.temp') || v.startsWith('/') || v.startsWith('../');
+    });
+  check(
+    'no actions/checkout step writes outside the workspace',
+    checkoutBlocks.length > 0 && badCheckoutPaths.length === 0,
+    badCheckoutPaths.join('\n') || reusable
+  );
+
+  const interpolated = blocks.flatMap(runScripts).filter((s) => /\$\{\{\s*inputs\./.test(s));
+  check(
+    'no run script interpolates an inputs value directly',
+    interpolated.length === 0,
+    interpolated.join('\n---\n')
+  );
+
+  const fetchScripts = blocks
+    .flatMap(runScripts)
+    .filter((s) => /\bgit\b[^\n]*\bfetch\b/.test(s));
+  check(
+    'the canon fetch uses the canon-ref input through the environment',
+    /CANON_REF:\s*\$\{\{\s*inputs\.canon-ref\s*\}\}/.test(reusable) &&
+      fetchScripts.length > 0 &&
+      fetchScripts.every((s) => /\$\{?CANON_REF\}?/.test(s)),
+    fetchScripts.join('\n---\n')
+  );
+}
+
 console.log(failed === 0 ? '\nall gate tests passed' : `\n${failed} gate test(s) failed`);
 process.exit(failed === 0 ? 0 : 1);
