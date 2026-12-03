@@ -4,8 +4,8 @@
 // llm/specs/2026-12-02-governance-gate-design.md.
 //
 // Usage:
-//   node gate.mjs plan    --repo owner/name [--platform github] [--json]
-//   node gate.mjs files   --repo owner/name [--canon-ref <40-char SHA>]
+//   node gate.mjs plan    --repo owner/name [--platform github] [--owner name|@name|org/team] [--json]
+//   node gate.mjs files   --repo owner/name [--canon-ref <40-char SHA>] [--owner name|@name|org/team] [--delta path]
 //   node gate.mjs protect --repo owner/name [--dry-run] [--json]
 //   node gate.mjs verify  --repo owner/name [--json]
 //
@@ -75,12 +75,14 @@ function protectionPayload() {
 }
 
 function ownerRef() {
-  return `@${repo.split('/')[0]}`;
+  const raw = flag('--owner', null);
+  if (!raw) return `@${repo.split('/')[0]}`;
+  return raw.startsWith('@') ? raw : `@${raw}`;
 }
 
 function callerWorkflow() {
   return [
-    'name: governance-gate',
+    `name: ${SPEC.callerJob}`,
     'on:',
     '  pull_request:',
     '  push:',
@@ -93,12 +95,13 @@ function callerWorkflow() {
     '  contents: read',
     '',
     'jobs:',
-    '  governance-gate:',
-    '    name: governance-gate',
+    `  ${SPEC.callerJob}:`,
+    `    name: ${SPEC.callerJob}`,
     `    uses: ${SPEC.reusableWorkflow}@${canonRef}`,
     '    with:',
     `      canon-ref: ${canonRef}`,
     '      check-args: "--layout"',
+    `      delta-path: ${deltaRel}`,
     '',
   ].join('\n');
 }
@@ -280,7 +283,13 @@ function runVerify(driver) {
   );
   add('force pushes blocked', disabled(p.allow_force_pushes));
   add('deletions blocked', disabled(p.allow_deletions));
-  add('admin enforcement off', disabled(p.enforce_admins));
+  add(
+    'admin enforcement',
+    SPEC.enforceAdmins ? enabled(p.enforce_admins) : true,
+    SPEC.enforceAdmins
+      ? `live ${JSON.stringify(p.enforce_admins)}, spec requires it`
+      : `live ${JSON.stringify(p.enforce_admins)} (stricter than the spec is allowed)`
+  );
   const contexts = requiredContexts(p);
   add(
     `required status check "${SPEC.requiredStatusCheckContext}"`,
@@ -362,8 +371,13 @@ function commandProtect(driver) {
     return 1;
   }
   if (!check.reported) {
+    const reported = check.names && check.names.length ? check.names.join(', ') : 'none';
     console.error(
       `FAIL  required check "${SPEC.requiredStatusCheckContext}" has never reported on ${branch} head.`
+    );
+    console.error(`      Check runs that did report: ${reported}.`);
+    console.error(
+      `      The required context must match exactly: "${SPEC.requiredStatusCheckContext}", not the bare job name.`
     );
     console.error(
       '      Workflow first, required check second: requiring a context before its workflow has reported'
@@ -404,7 +418,8 @@ function commandVerify(driver) {
 function usage() {
   console.error(
     'usage: gate.mjs <plan|files|protect|verify> --repo owner/name ' +
-      '[--platform github] [--branch main] [--canon-ref SHA] [--dry-run] [--json]'
+      '[--platform github] [--branch main] [--canon-ref SHA] ' +
+      '[--owner name|@name|org/team] [--delta path] [--dry-run] [--json]'
   );
 }
 

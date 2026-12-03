@@ -5,7 +5,10 @@
   "defaultBranch": "main",
   "protectedDefaultBranch": true,
   "pullRequestRequired": true,
-  "requiredStatusCheckContext": "governance-gate",
+  "callerJob": "governance-gate",
+  "calledJob": "governance-gate",
+  "requiredStatusCheckContext": "governance-gate / governance-gate",
+  "requiredStatusCheckContextReason": "A job inside a reusable workflow reports as '<caller job> / <called job>', so this check run is 'governance-gate / governance-gate', not the bare job name.",
   "requiredPullRequestReviews": {
     "requiredApprovingReviewCount": 1,
     "requireCodeOwnerReviews": true,

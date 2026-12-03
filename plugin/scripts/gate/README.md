@@ -22,6 +22,10 @@ blocks every merge (the ordering trap recorded in `CHANGELOG.md` v0.9.1).
 # Phase 1 — inside the onboarding/upgrade PR
 node gate.mjs files --repo owner/name --canon-ref <40-char canon commit SHA>
 
+# Bind a non-default delta path or CODEOWNERS owner (both optional)
+node gate.mjs files --repo owner/name --canon-ref <SHA> \
+  --delta governance/governance-delta.md --owner org/team
+
 # Phase 2 — after that PR merges and the gate workflow has run on the default branch
 node gate.mjs protect --repo owner/name
 
@@ -32,12 +36,16 @@ node gate.mjs verify --repo owner/name
 `files` writes `.github/workflows/governance-gate.yml`, which calls
 `.github/workflows/governance-gate-reusable.yml` pinned by a full commit SHA,
 and a managed `.github/CODEOWNERS` block between marker comments. Every line
-outside the markers survives, and a second run is a no-op.
+outside the markers survives, and a second run is a no-op. The caller passes
+`delta-path` from `--delta`; `--owner` sets the CODEOWNERS owner (a name,
+`@name`, or `org/team`), defaulting to the repo owner.
 
 `protect` refuses with a non-zero exit unless the required context has already
-reported on the default-branch head. It then applies classic branch protection
-and `delete_branch_on_merge`, and runs `verify`. `--dry-run` prints the exact
-API payload and changes nothing.
+reported on the default-branch head. The required context is the exact check-run
+name, `governance-gate / governance-gate` (caller job / called job); the bare
+job name is not enough. It then applies classic branch protection and
+`delete_branch_on_merge`, and runs `verify`. `--dry-run` prints the exact API
+payload and changes nothing.
 
 `verify` reads the live settings back and prints PASS or FAIL per piece. Exit
 code is 0 only when every piece passes. A 403 is `FAIL — platform cannot
@@ -65,11 +73,14 @@ silently treated as a pass.
 `gate-spec.json` is the platform-neutral source of truth for the gate: pull
 request required, 1 approving review, code-owner review required, stale
 approvals dismissed, conversation resolution required, force pushes and
-deletions blocked, required context `governance-gate`, admin enforcement off by
-default, and `delete_branch_on_merge: true`. Admin enforcement is off because
-every agent session uses the owner's token, so the owner cannot approve his own
-pull requests; turning it on would deadlock every PR in a single-maintainer
-repo.
+deletions blocked, required context `governance-gate / governance-gate` (the
+`callerJob` / `calledJob` check-run pair, not the bare job name), admin
+enforcement off by default, and `delete_branch_on_merge: true`. Admin
+enforcement is off because every agent session uses the owner's token, so the
+owner cannot approve his own pull requests; turning it on would deadlock every
+PR in a single-maintainer repo. A repo that turns it on is stricter than the
+spec and still passes `verify`; only a spec that demands admin enforcement may
+fail a repo without it.
 
 ## Tests
 

@@ -16,6 +16,11 @@ on:
         required: false
         default: --layout
         type: string
+      delta-path:
+        description: Path to the calling repo's governance delta.
+        required: false
+        default: llm/governance/governance-delta.md
+        type: string
 
 permissions:
   contents: read
@@ -51,7 +56,7 @@ jobs:
         # it pins, and canon only guarantees the shape it published.
         env:
           CANON_DIR: ${{ runner.temp }}/agentic-governance
-          DELTA: llm/governance/governance-delta.md
+          DELTA: ${{ inputs.delta-path }}
         run: |
           set -euo pipefail
           if [ ! -f "$DELTA" ]; then
@@ -78,4 +83,5 @@ jobs:
         env:
           CANON_DIR: ${{ runner.temp }}/agentic-governance
           CHECK_ARGS: ${{ inputs.check-args }}
-        run: node "$CANON_DIR/plugin/scripts/governance-checks.mjs" $CHECK_ARGS
+          DELTA: ${{ inputs.delta-path }}
+        run: node "$CANON_DIR/plugin/scripts/governance-checks.mjs" $CHECK_ARGS --delta "$DELTA"

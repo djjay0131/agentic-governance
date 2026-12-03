@@ -13,6 +13,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const GATE = fileURLToPath(new URL('./gate.mjs', import.meta.url));
+const SPEC = JSON.parse(fs.readFileSync(fileURLToPath(new URL('./gate-spec.json', import.meta.url)), 'utf8'));
+const REUSABLE = fileURLToPath(new URL('../../../.github/workflows/governance-gate-reusable.yml', import.meta.url));
+const CONTEXT = `${SPEC.callerJob} / ${SPEC.calledJob}`;
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 let failed = 0;
 
@@ -145,12 +148,40 @@ const baseProtection = () => ({
     require_code_owner_reviews: true,
     dismiss_stale_reviews: true,
   },
-  required_status_checks: { strict: false, contexts: ['governance-gate'] },
+  required_status_checks: { strict: false, contexts: [CONTEXT] },
   required_conversation_resolution: { enabled: true },
   allow_force_pushes: { enabled: false },
   allow_deletions: { enabled: false },
   enforce_admins: { enabled: false },
 });
+
+// ---------------------------------------------------------------------------
+// (A) The required context is the caller job plus the called job, never the
+// bare job name. A reusable workflow job reports as "caller / called".
+// ---------------------------------------------------------------------------
+{
+  const reusable = fs.readFileSync(REUSABLE, 'utf8');
+  check(
+    'spec context equals callerJob + " / " + calledJob',
+    SPEC.requiredStatusCheckContext === `${SPEC.callerJob} / ${SPEC.calledJob}`,
+    SPEC.requiredStatusCheckContext
+  );
+  check(
+    'spec declares callerJob and calledJob',
+    SPEC.callerJob === 'governance-gate' && SPEC.calledJob === 'governance-gate',
+    JSON.stringify({ callerJob: SPEC.callerJob, calledJob: SPEC.calledJob })
+  );
+  check(
+    'spec records why the context is the job pair',
+    typeof SPEC.requiredStatusCheckContextReason === 'string' && SPEC.requiredStatusCheckContextReason.length > 0,
+    SPEC.requiredStatusCheckContextReason
+  );
+  check(
+    'reusable workflow job is named calledJob',
+    new RegExp(`\\njobs:\\s*\\n  ${SPEC.calledJob}:\\n    name: ${SPEC.calledJob}\\n`).test(reusable),
+    reusable
+  );
+}
 
 // ---------------------------------------------------------------------------
 // (a) plan is read-only: it changes nothing on disk and makes no gh call.
@@ -189,6 +220,12 @@ const baseProtection = () => ({
   const codeowners1 = fs.readFileSync(codeownersPath, 'utf8');
   check('files exits 0', first.code === 0, first.out);
   check('files creates the caller workflow', /uses: djjay0131\/agentic-governance/.test(workflow1), workflow1);
+  check(
+    'generated caller job id and name are callerJob',
+    new RegExp(`\\njobs:\\n  ${SPEC.callerJob}:\\n    name: ${SPEC.callerJob}\\n`).test(workflow1),
+    workflow1
+  );
+  check('files passes the default delta path to the workflow', /delta-path: llm\/governance\/governance-delta\.md/.test(workflow1), workflow1);
   check('files writes a managed CODEOWNERS block', /# BEGIN agentic-governance: gate/.test(codeowners1), codeowners1);
   check('files preserves every line outside the markers', codeowners1.startsWith(outside), codeowners1);
   check('files writes no gh call', first.log.length === 0, JSON.stringify(first.log));
@@ -226,7 +263,57 @@ const baseProtection = () => ({
   check('owned paths include the delta file itself', new RegExp(`^/${deltaRel} @me$`, 'm').test(codeowners), codeowners);
   check('owned paths exclude the artifacts directory', !/^\/site\//m.test(codeowners), codeowners);
   check('owned paths do not fall back to defaults', !/^\/llm\/governance\//m.test(codeowners), codeowners);
+  const workflow = fs.readFileSync(path.join(dir, '.github/workflows/governance-gate.yml'), 'utf8');
+  check(
+    'files passes a non-default delta path to the caller workflow',
+    new RegExp(`delta-path: ${deltaRel}`).test(workflow),
+    workflow
+  );
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ---------------------------------------------------------------------------
+// (C) The reusable workflow takes the delta path as an input, not a hardcode.
+// ---------------------------------------------------------------------------
+{
+  const reusable = fs.readFileSync(REUSABLE, 'utf8');
+  check(
+    'reusable workflow declares delta-path with the default path',
+    /delta-path:[\s\S]*?default: llm\/governance\/governance-delta\.md/.test(reusable),
+    reusable
+  );
+  check(
+    'reusable workflow uses delta-path in the pin check',
+    /DELTA: \$\{\{ inputs\.delta-path \}\}/.test(reusable),
+    reusable
+  );
+  check(
+    'reusable workflow passes --delta to the checker',
+    /governance-checks\.mjs[^\n]*--delta/.test(reusable),
+    reusable
+  );
+}
+
+// ---------------------------------------------------------------------------
+// (D) --owner overrides the CODEOWNERS owner; the default is the repo owner.
+// ---------------------------------------------------------------------------
+{
+  const mk = () =>
+    fixture({
+      'llm/governance/governance-delta.md': delta('- Governance directory: `llm/governance/`'),
+      'docs/README.md': '# artifacts\n',
+    });
+  const teamDir = mk();
+  const team = runGate(teamDir, ['files', '--repo', 'me/proj', '--canon-ref', SHA, '--owner', 'acme/reviewers']);
+  const teamOwners = fs.readFileSync(path.join(teamDir, '.github/CODEOWNERS'), 'utf8');
+  check('--owner org/team sets the CODEOWNERS owner', team.code === 0 && /^\/llm\/governance\/ @acme\/reviewers$/m.test(teamOwners), teamOwners);
+
+  const atDir = mk();
+  const at = runGate(atDir, ['files', '--repo', 'me/proj', '--canon-ref', SHA, '--owner', '@someone']);
+  const atOwners = fs.readFileSync(path.join(atDir, '.github/CODEOWNERS'), 'utf8');
+  check('--owner @name keeps the single leading @', at.code === 0 && /^\/llm\/governance\/ @someone$/m.test(atOwners), atOwners);
+  fs.rmSync(teamDir, { recursive: true, force: true });
+  fs.rmSync(atDir, { recursive: true, force: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -249,6 +336,29 @@ const baseProtection = () => ({
 }
 
 // ---------------------------------------------------------------------------
+// (d2) protect refuses when only the bare job name has reported. The real
+// check run is "caller / called"; an exact match is required.
+// ---------------------------------------------------------------------------
+{
+  const dir = fixture({
+    'llm/governance/governance-delta.md': delta('- Governance directory: `llm/governance/`'),
+    'docs/README.md': '# artifacts\n',
+  });
+  const { code, out, log } = runGate(dir, ['protect', '--repo', 'me/proj'], {
+    checkRuns: ['governance-gate'],
+  });
+  check('protect refuses when only the bare name has reported', code !== 0, out);
+  check(
+    'the refusal lists the check runs that did report',
+    /Check runs that did report: governance-gate\./.test(out),
+    out
+  );
+  check('the refusal says the name must match exactly', /must match exactly/.test(out), out);
+  check('the bare-name refusal makes no write call', writes(log).length === 0, JSON.stringify(log));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ---------------------------------------------------------------------------
 // (e) protect sends the expected payload, then verify passes.
 // ---------------------------------------------------------------------------
 {
@@ -257,7 +367,7 @@ const baseProtection = () => ({
     'docs/README.md': '# artifacts\n',
   });
   const { code, out, putBody, patchBody, log } = runGate(dir, ['protect', '--repo', 'me/proj'], {
-    checkRuns: ['governance-gate'],
+    checkRuns: [CONTEXT],
     protection: baseProtection(),
     repo: { delete_branch_on_merge: true },
   });
@@ -266,7 +376,7 @@ const baseProtection = () => ({
   check(
     'protect PUTs the expected classic protection payload',
     putBody &&
-      JSON.stringify(putBody.required_status_checks.contexts) === JSON.stringify(['governance-gate']) &&
+      JSON.stringify(putBody.required_status_checks.contexts) === JSON.stringify([CONTEXT]) &&
       putBody.required_pull_request_reviews.required_approving_review_count === 1 &&
       putBody.required_pull_request_reviews.require_code_owner_reviews === true &&
       putBody.required_pull_request_reviews.dismiss_stale_reviews === true &&
@@ -296,7 +406,7 @@ const baseProtection = () => ({
   });
   const { code, out, log } = runGate(dir, ['protect', '--repo', 'me/proj', '--dry-run'], {});
   check('protect --dry-run exits 0', code === 0, out);
-  check('dry run prints the exact API payload', /required_approving_review_count/.test(out) && /governance-gate/.test(out), out);
+  check('dry run prints the exact API payload', /required_approving_review_count/.test(out) && out.includes(SPEC.requiredStatusCheckContext), out);
   check('dry run makes no write call', writes(log).length === 0, JSON.stringify(log));
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -348,7 +458,7 @@ const baseProtection = () => ({
     {
       name: 'missing required context',
       mut: (p) => { p.required_status_checks.contexts = ['some-other-check']; },
-      expect: /FAIL {2}required status check "governance-gate"/,
+      expect: new RegExp(`FAIL {2}required status check "${SPEC.requiredStatusCheckContext}"`),
     },
     {
       name: 'force pushes allowed',
@@ -370,6 +480,27 @@ const baseProtection = () => ({
     check(`verify fails when ${c.name}`, code !== 0 && c.expect.test(out), out);
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// ---------------------------------------------------------------------------
+// (i2) verify passes a repo that is stricter than the spec: admin enforcement
+// is off in the spec, but a repo may turn it on. Only a spec that demands it
+// may fail a repo without it.
+// ---------------------------------------------------------------------------
+{
+  const dir = fixture({
+    'llm/governance/governance-delta.md': delta('- Governance directory: `llm/governance/`'),
+    'docs/README.md': '# artifacts\n',
+  });
+  const protection = baseProtection();
+  protection.enforce_admins = { enabled: true };
+  const { code, out } = runGate(dir, ['verify', '--repo', 'me/proj'], {
+    protection,
+    repo: { delete_branch_on_merge: true },
+  });
+  check('verify exits 0 when enforce_admins is enabled', code === 0, out);
+  check('verify reports admin enforcement as within spec', /PASS {2}admin enforcement/.test(out), out);
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 // ---------------------------------------------------------------------------

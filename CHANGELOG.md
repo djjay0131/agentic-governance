@@ -19,7 +19,8 @@ ships the installer, a reusable workflow, and a verifier.
 - **The reusable workflow** checks out the caller (`fetch-depth: 0`), checks out
   canon at a full commit SHA, fails the pin check when the caller delta's
   `Governance:` major.minor disagrees with canon's `VERSION`, and runs the
-  canonical checker. Its job name is the required context.
+  canonical checker. Its check run, `governance-gate / governance-gate`, is the
+  required context.
 - **`establish` installs in two phases** — `files` inside the upgrade PR and
   `protect` after it merges, with one user approval per repo. A repo records a
   version as installed only after `verify` passes.
@@ -43,6 +44,28 @@ read-only plan, the idempotent files writer, non-default owned paths, the
 protect refusal and payload, dry-run, the 403/404 verify failures, single-piece
 drift, the unimplemented platforms, and the 40-character SHA pin. It is wired
 into `.github/workflows/ci.yml`.
+
+### Review fixes before merge
+An independent review found four defects, fixed here before merge.
+
+- **The required context was wrong.** A job inside a reusable workflow reports
+  as `caller job / called job`, so the real name is
+  `governance-gate / governance-gate`, not the bare `governance-gate`. The spec
+  now records `callerJob` and `calledJob`, the caller workflow names its job
+  from `callerJob`, and `protect` matches the check-run name exactly and lists
+  what did report when it refuses. The fake `gh` hid this defect because it
+  reports whatever name the test supplies. **The real check-run name is still
+  unconfirmed against a live run**; it is asserted from GitHub's documented
+  reusable-workflow naming, not observed.
+- **A stricter repo now passes `verify`.** Admin enforcement is off in the spec,
+  but a repo that turns it on is stricter and must pass. Only a spec that
+  demands admin enforcement may fail a repo without it.
+- **The reusable workflow no longer hardcodes the delta path.** It takes a
+  `delta-path` input, defaults to `llm/governance/governance-delta.md`, uses it
+  in the pin check, and passes it to `governance-checks.mjs` as `--delta`; the
+  caller passes it from `--delta`.
+- **CODEOWNERS owner is configurable.** `gate files --owner` accepts a name,
+  `@name`, or `org/team`; the default stays the repo owner.
 
 ## 0.9.1 — 2026-09-18
 

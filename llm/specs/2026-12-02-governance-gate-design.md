@@ -21,7 +21,9 @@ truth for the gate. It declares a protected default branch with:
 - 1 approving review, code-owner review required, stale approvals dismissed;
 - conversation resolution required;
 - force pushes and deletions blocked;
-- required status-check context `governance-gate` (the reusable workflow's job);
+- required status-check context `governance-gate / governance-gate` — a job in a
+  reusable workflow reports as `<caller job> / <called job>` (`callerJob` /
+  `calledJob` in the spec), not the bare job name;
 - admin enforcement **off** by default — every agent session uses the owner's
   token, so the owner cannot approve his own pull requests, and turning admin
   enforcement on would deadlock every PR in a single-maintainer repo;
@@ -39,6 +41,8 @@ and is deliberately excluded.
    workflow that pins the reusable workflow and `canon-ref` to a full 40-char
    commit SHA) and a managed CODEOWNERS block between marker comments. Every
    byte outside the markers is preserved; a second run produces no diff.
+   `--delta` sets the delta path passed as `delta-path`; `--owner` sets the
+   CODEOWNERS owner (name, `@name`, or `org/team`), defaulting to the repo owner.
 2. **`gate protect`** verifies that the required context has already reported
    on the default-branch head before it writes anything. Requiring a context
    before its workflow has ever reported makes GitHub treat it as permanently
@@ -56,12 +60,15 @@ calling the GitHub API.
 ## Reusable Workflow
 
 `.github/workflows/governance-gate-reusable.yml` is `on: workflow_call` with
-`canon-ref` (required, full SHA) and `check-args` (default `--layout`). It
-checks out the caller (`fetch-depth: 0`), checks out agentic-governance at
-`canon-ref` into a separate directory, fails a pin check when the caller's
-delta `Governance:` major.minor differs from canon's `VERSION`, and runs the
-canonical `governance-checks.mjs` against the caller tree. Its job is named
-`governance-gate`, the required context in the spec.
+`canon-ref` (required, full SHA), `check-args` (default `--layout`), and
+`delta-path` (default `llm/governance/governance-delta.md`). It checks out the
+caller (`fetch-depth: 0`), checks out agentic-governance at `canon-ref` into a
+separate directory, fails a pin check when the caller's delta `Governance:`
+major.minor differs from canon's `VERSION`, and runs the canonical
+`governance-checks.mjs` against the caller tree with `--delta <delta-path>`. Its
+job is named `governance-gate`; the check run is
+`governance-gate / governance-gate` (caller job / called job), which is the
+required context in the spec.
 
 ## Decisions Recorded
 

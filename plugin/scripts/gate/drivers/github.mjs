@@ -48,7 +48,8 @@ export function hasCheckReported(repo, branch, context) {
   const r = apiJson(['api', `repos/${repo}/commits/${branch}/check-runs`]);
   if (!r.ok) return { ok: false, status: r.status, error: r.error };
   const runs = Array.isArray(r.data.check_runs) ? r.data.check_runs : [];
-  return { ok: true, reported: runs.some((c) => c && c.name === context) };
+  const names = runs.map((c) => c && c.name).filter(Boolean);
+  return { ok: true, reported: names.some((name) => name === context), names };
 }
 
 export function getProtection(repo, branch) {
