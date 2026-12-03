@@ -1,7 +1,7 @@
 # Governance Delta: agentic-governance
 
 Status: Active
-Last updated: 2026-09-10
+Last updated: 2026-12-02
 Governance: this repository **is** canon — its version is `VERSION`, which is not duplicated here
 
 This file localizes the canonical governance in
@@ -75,15 +75,16 @@ block binds it here.
 - Governance directory: `llm/governance/`
 - ADR directory: `llm/governance/adr/`
 - Spec directory: `llm/specs/`
+- Plans directory: `llm/plans/`
 - Features directory: `llm/features/`
 - Memory-bank path: `llm/memory_bank/`
 - Artifacts directory (the data plane): `docs/`
 
-Slots deliberately not declared: **Plans** and **Sprints**. This package
-does not execute sprints, and its implementation plans are written into
-the spec they implement rather than into a separate plans tree. An absent
-slot is not a violation; if either practice changes, the slot is declared
-before the directory is created.
+Slot deliberately not declared: **Sprints**. This package does not execute
+sprints. An absent slot is not a violation; if that practice changes, the
+slot is declared before the directory is created. Plans were once written
+into the spec they implement; the governance gate work order required a
+separate plan, so the Plans slot is now bound.
 
 Two paths in this tree are outside the slot table and intentionally so:
 

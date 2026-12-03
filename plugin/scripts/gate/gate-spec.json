@@ -1,0 +1,44 @@
+{
+  "id": "agentic-governance-gate",
+  "version": "0.10.0",
+  "description": "Platform-neutral description of the enforced governance gate installed on an adopter's default branch.",
+  "defaultBranch": "main",
+  "protectedDefaultBranch": true,
+  "pullRequestRequired": true,
+  "callerJob": "governance-gate",
+  "calledJob": "governance-gate",
+  "requiredStatusCheckContext": "governance-gate / governance-gate",
+  "requiredStatusCheckContextReason": "A job inside a reusable workflow reports as '<caller job> / <called job>', so this check run is 'governance-gate / governance-gate', not the bare job name.",
+  "requiredPullRequestReviews": {
+    "requiredApprovingReviewCount": 1,
+    "requireCodeOwnerReviews": true,
+    "dismissStaleReviews": true
+  },
+  "requiredConversationResolution": true,
+  "allowForcePushes": false,
+  "allowDeletions": false,
+  "enforceAdmins": false,
+  "enforceAdminsReason": "All agent sessions authenticate with the owner's token, so the owner cannot approve his own pull requests. Admin enforcement is off by default because turning it on would deadlock every PR in a single-maintainer repo.",
+  "deleteBranchOnMerge": true,
+  "ownedPaths": {
+    "fromLayoutSlots": [
+      "constitution",
+      "governance",
+      "adr",
+      "spec",
+      "sprints",
+      "plans",
+      "features",
+      "memoryBank"
+    ],
+    "excludeLayoutSlots": ["artifacts"],
+    "always": ["<delta>", ".github/", "AGENTS.md", "CLAUDE.md"]
+  },
+  "reusableWorkflow": "djjay0131/agentic-governance/.github/workflows/governance-gate-reusable.yml",
+  "callerWorkflowPath": ".github/workflows/governance-gate.yml",
+  "codeownersPath": ".github/CODEOWNERS",
+  "markers": {
+    "begin": "# BEGIN agentic-governance: gate",
+    "end": "# END agentic-governance: gate"
+  }
+}

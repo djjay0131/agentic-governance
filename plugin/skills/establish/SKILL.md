@@ -1,6 +1,6 @@
 ---
 name: establish
-description: Onboard the current repo onto agentic-governance - declare the repository layout, create the governance delta (including L0 allowlist, platform-enforcement reality, steward activation status), install the two-plane routing rule into CLAUDE.md and AGENTS.md, and create the ADR system, the execution-lessons file, the plugin registration, GitHub templates, gov-level labels, branch protection, governance-checks wiring, and memory-bank note. Never activates steward merge authority.
+description: Onboard the current repo onto agentic-governance - declare the repository layout, create the governance delta (including L0 allowlist, platform-enforcement reality, steward activation status), install the two-plane routing rule into CLAUDE.md and AGENTS.md, and create the ADR system, the execution-lessons file, the plugin registration, GitHub templates, gov-level labels, the enforced governance gate (caller workflow, CODEOWNERS, branch protection, required check), governance-checks wiring, and memory-bank note. Never activates steward merge authority.
 argument-hint: "[repo-path (default: cwd)]"
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 ---
@@ -50,7 +50,11 @@ value declared in step 2.
      `llm/governance/governance-delta.md`), i.e. the v0.3 layout. Diff it
      against the current template instead of overwriting, and add any
      template sections it is missing — including `## Repository Layout`
-     (step 2) and the v0.2 fields below.
+     (step 2) and the v0.2 fields below. From v0.10, also call
+     `gate files` **inside the upgrade PR** (step 10) so the caller
+     workflow and CODEOWNERS block are reviewed with the version bump, and
+     call `gate protect` only after that PR merges. Record the new version
+     as installed only once `gate verify` passes.
    - **Migration** — a delta at `docs/governance-delta.md`, or an ADR
      directory at `docs/adr/`, or a `docs/superpowers/` tree. The repo is
      on the pre-v0.3 layout, which ADR-0001 reverses
@@ -302,27 +306,44 @@ value declared in step 2.
    `llm/governance/templates/contributing-template.md` (pointer-first; no
    local policy).
 
-10. **Remote + protection (with user approval).** If no remote exists:
-   `gh repo create <owner>/<name> --private --source . --push`. Then apply
-   `llm/governance/branch-protection.md` rules to `main` via
-   `gh api repos/{owner}/{repo}/branches/main/protection` (PRs required,
-   approvals required, no force pushes/deletions, conversation resolution)
-   — if the API returns 403, record that in the delta's Platform
-   Enforcement Reality instead of failing.
-
-   Also set **`delete_branch_on_merge: true`**
-   (`gh api -X PATCH repos/{owner}/{repo} -f delete_branch_on_merge=true`).
-   This is a *repository* setting, not branch protection, so it works on
-   every plan — including the private-repo-on-free-plan case where the
-   protection call above 403s. The PR lifecycle already ends with "Branch
-   deleted post-merge"; without this, that clause depends on whoever merges
-   remembering `--delete-branch`, and every repo in this portfolio had it off
-   (`llm/governance/branch-protection.md` §Branch Cleanup). Instantiate the label taxonomy
-   via `gh label create`: the canonical set
+10. **Remote + the governance gate (with user approval).** If no remote
+   exists: `gh repo create <owner>/<name> --private --source . --push`.
+   Instantiate the label taxonomy via `gh label create`: the canonical set
    (`llm/governance/labels.md`), the delta's milestones, **and the four
    governance-level labels `gov-L0`, `gov-L1`, `gov-L2`, `gov-L3`**
    (suggested colors: gray, blue, orange, red; descriptions from
    `llm/governance/labels.md`).
+
+   Install the gate in two phases, because requiring a status-check context
+   before its workflow has ever reported makes GitHub treat it as
+   permanently pending and blocks every merge — **workflow first, required
+   check second** (`llm/governance/branch-protection.md` §Required Status
+   Checks; `CHANGELOG.md` v0.9.1). Ask the user once per repo; this is a
+   remote mutation.
+
+   - **Inside the onboarding or upgrade PR.** Run
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate/gate.mjs" files --repo
+     <owner>/<name> --canon-ref <canon HEAD SHA>`. This writes
+     `.github/workflows/governance-gate.yml` (pinned to the full canon
+     commit SHA) and the managed `.github/CODEOWNERS` block, so both are
+     reviewed and merged with the version bump. `gate plan` shows the same
+     intent without changing anything.
+   - **After that PR merges.** Run
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate/gate.mjs" protect --repo
+     <owner>/<name>`. It refuses unless the required context has reported
+     on the default-branch head, then applies classic branch protection and
+     `delete_branch_on_merge: true`, then runs `verify`. To inspect the
+     exact payload first, use `protect --dry-run`.
+   - **Record the new version as installed only after `gate verify` passes.**
+     A wired-but-advisory gate is not installed. A 403 is a **FAIL —
+     platform cannot enforce**; record that honestly in the delta's Platform
+     Enforcement Reality. A 404 means the branch is not protected and is
+     also a FAIL. Never turn either into a passing SKIP.
+     `delete_branch_on_merge` is a repository setting, not branch
+     protection, so it is available on every plan even where protection
+     403s; set it directly with
+     `gh api -X PATCH repos/{owner}/{repo} -f delete_branch_on_merge=true`
+     when protection cannot be applied.
 
 11. **Governance checks wiring.** Run the delta's governance check command
    in the target repo exactly as recorded in step 3 — including
@@ -361,10 +382,11 @@ value declared in step 2.
     Do not declare a path you did not create.
 
 13. **Report.** Summarize what was created — including the declared
-    layout and the `CLAUDE.md` / `AGENTS.md` routing rule, noting whether
-    each was created or merged into existing instructions — what needs the
-    user (e.g. branch protection requires the remote or a paid plan), the
-    ADR back-fill list, the platform-enforcement findings, and the first
+   layout and the `CLAUDE.md` / `AGENTS.md` routing rule, noting whether
+   each was created or merged into existing instructions — what needs the
+   user (e.g. branch protection requires the remote or a paid plan), the
+   gate's last `verify` output (or why it has not run yet), the
+   ADR back-fill list, the platform-enforcement findings, and the first
     governed workflow reminder: from now on, Issue → Branch → Draft PR
     (with a governance-level declaration) → Review → Merge; no direct
     commits to `main`; steward merge authority remains INACTIVE until the
