@@ -134,6 +134,11 @@ verified (not assumed) — e.g. via `gh api`. Cover at least:]
 
 - Branch protection on `main`: [available/unavailable; configured rules]
 - Required status checks: [available/unavailable]
+- Gate verification: [result of `node <canon>/plugin/scripts/gate/gate.mjs
+  verify --repo <owner>/<name>` and its date — every piece PASS, or the exact
+  FAIL piece; a 403 is `platform cannot enforce`, a 404 is not protected, and
+  neither is a passing SKIP. A repo records a version as installed only after
+  this passes.]
 - Token/identity model: [e.g. "all agent sessions authenticate with the
   owner's token — steward/auditor/architect are procedural roles, not
   distinct identities" | "steward has a dedicated machine account"]

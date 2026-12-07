@@ -23,6 +23,10 @@ jobs:
         # v0.6.0, when it was found to be silently mis-binding the artifacts
         # slot and passing adr-index/adr-status on a nonexistent directory.
         run: node plugin/scripts/governance-checks.test.mjs
+      - name: Governance gate tests
+        # The gate installer/protector/verifier. Runs against a fake `gh` and
+        # scratch repos; never applies branch protection to any real repo.
+        run: node plugin/scripts/gate/gate.test.mjs
       - name: Study harness tests (E1 scorer)
         run: node plugin/scripts/study/score.test.mjs
       - name: Study harness tests (E2 GovFault)

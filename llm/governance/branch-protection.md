@@ -1,7 +1,7 @@
 # Branch Protection
 
 Status: Active
-Last updated: 2026-07-11
+Last updated: 2026-12-02
 Owner: Project owner (canonical governance)
 
 ## Purpose
@@ -24,6 +24,18 @@ Protect `main` with:
 - Require conversation resolution before merging.
 - Prevent force pushes.
 - Prevent deletions.
+
+## Gate Verification
+
+From v0.10 the installer is `plugin/scripts/gate/gate.mjs` (see
+`plugin/scripts/gate/README.md`). `gate files` writes the caller workflow and
+the managed CODEOWNERS block for review. `gate protect` applies these rules only
+after the required context has already reported on the default-branch head —
+**workflow first, required check second** — and then runs `gate verify`. `gate
+verify` reads the live settings back and prints PASS or FAIL per piece, exiting
+0 only when every piece passes. A 403 is `FAIL — platform cannot enforce`; a 404
+is `FAIL — not protected`. Neither is a passing SKIP. Record the last verified
+result in the delta's Platform Enforcement Reality.
 
 ## Merge Strategy
 

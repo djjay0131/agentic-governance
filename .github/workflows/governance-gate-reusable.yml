@@ -1,0 +1,106 @@
+name: governance-gate
+
+# Reusable workflow called by an adopter's governance-gate.yml. The caller pins
+# both the workflow and canon-ref by full commit SHA. See
+# llm/specs/2026-12-02-governance-gate-design.md.
+
+on:
+  workflow_call:
+    inputs:
+      canon-ref:
+        description: Full 40-character commit SHA of agentic-governance to run.
+        required: true
+        type: string
+      check-args:
+        description: Arguments passed to governance-checks.mjs.
+        required: false
+        default: --layout
+        type: string
+      delta-path:
+        description: Path to the calling repo's governance delta.
+        required: false
+        default: llm/governance/governance-delta.md
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  governance-gate:
+    name: governance-gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out calling repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # governance-checks' adr-status diffs against the base
+
+      - name: Validate canon-ref
+        # The caller pins canon by full commit SHA. Refuse anything else before
+        # any git call, so a branch or tag can never slip through a later step.
+        env:
+          CANON_REF: ${{ inputs.canon-ref }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$CANON_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "FAIL canon-ref: expected a full 40-character lowercase hex commit SHA, got '$CANON_REF'"
+            exit 1
+          fi
+          echo "PASS canon-ref: $CANON_REF is a full commit SHA"
+
+      - name: Check out agentic-governance at canon-ref
+        # Plain git, not actions/checkout: checkout refuses a path outside the
+        # caller workspace, and canon must live at runner.temp so the caller's
+        # governance-links scan does not walk canon's own tree. The input is
+        # passed through the environment and never interpolated into the script.
+        env:
+          CANON_REF: ${{ inputs.canon-ref }}
+          CANON_DIR: ${{ runner.temp }}/agentic-governance
+        run: |
+          set -euo pipefail
+          git init -q "$CANON_DIR"
+          git -C "$CANON_DIR" remote add origin https://github.com/djjay0131/agentic-governance.git
+          git -C "$CANON_DIR" fetch --depth 1 origin "$CANON_REF"
+          git -C "$CANON_DIR" checkout -q --detach FETCH_HEAD
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Pin check
+        # Fail when the calling repo's delta Governance: pin (major.minor) does
+        # not match the VERSION file at canon-ref. A repo is only on the version
+        # it pins, and canon only guarantees the shape it published.
+        env:
+          CANON_DIR: ${{ runner.temp }}/agentic-governance
+          CANON_REF: ${{ inputs.canon-ref }}
+          DELTA: ${{ inputs.delta-path }}
+        run: |
+          set -euo pipefail
+          if [ ! -f "$DELTA" ]; then
+            echo "FAIL pin: no governance delta at $DELTA"
+            exit 1
+          fi
+          pin=$(grep -m1 '^Governance:' "$DELTA" | grep -oE 'v?[0-9]+\.[0-9]+' | head -n1 | sed 's/^v//' || true)
+          canon=$(tr -d '[:space:]' < "$CANON_DIR/VERSION" | grep -oE '^[0-9]+\.[0-9]+' || true)
+          if [ -z "$pin" ]; then
+            echo "FAIL pin: no Governance: vMAJOR.MINOR pin in $DELTA"
+            exit 1
+          fi
+          if [ -z "$canon" ]; then
+            echo "FAIL pin: canon VERSION at $CANON_DIR is not MAJOR.MINOR"
+            exit 1
+          fi
+          if [ "$pin" != "$canon" ]; then
+            echo "FAIL pin: delta pins v$pin but canon at $CANON_REF is v$canon"
+            exit 1
+          fi
+          echo "PASS pin: delta pins v$pin matching canon v$canon"
+
+      - name: Run governance checks
+        env:
+          CANON_DIR: ${{ runner.temp }}/agentic-governance
+          CHECK_ARGS: ${{ inputs.check-args }}
+          DELTA: ${{ inputs.delta-path }}
+        run: node "$CANON_DIR/plugin/scripts/governance-checks.mjs" $CHECK_ARGS --delta "$DELTA"
