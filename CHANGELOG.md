@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased: held draft (`feat/chief-security-architect`)
+
+Held until agentic-protocol `agent.schema.json` lands. Design and every
+decision are in `llm/specs/2026-12-09-chief-security-architect-design.md`.
+
+- **Chief Security Architect**, a canonical role
+  (`llm/constitution/roles/chief-security-architect.role.json`). It is a
+  design participant that produces the threat model and the security
+  verification criteria. It is not a gate. It carries no model, tool or
+  permission syntax. It may not accept residual risk, which belongs to the
+  human risk owner.
+- **G-5 Security Baseline.** The delta template gains §Security Baseline, and
+  "not applicable, because ..." is valid there. `governance-checks.mjs
+  --security` adds five local-only checks: `security.workflows`,
+  `security.secrets`, `security.delta`, `security.policy` and
+  `security.deps`. `governance-levels.md` defines the nine-category
+  security-relevant surface and classifies Security Baseline changes as L2+.
+- **Gate extensions, not a new gate.** The review checklist and the Chief
+  Reviewer gain §Security Review. The Chief Architect requires a real threat
+  model for designs on the surface. The steward escalates Security Baseline
+  changes. The Definition of Done records security verification evidence
+  when the surface is touched.
+
 ## 0.10.0 — 2026-12-02
 
 ### The gate was advisory because nothing required it

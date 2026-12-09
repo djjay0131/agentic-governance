@@ -80,6 +80,16 @@ is the Repository Steward's duty.
 - Prefer documentation before implementation; small PRs over large mixed
   changes; capture assumptions and open questions.
 - Preserve raw source data, evidence, and provenance in all designs.
+- A design document that touches the security-relevant surface (canonical
+  `llm/governance/governance-levels.md` §Security-Relevant Surface) must
+  contain a threat model, and a heading with nothing under it does not count.
+  Its required content is canonical `llm/governance/definition-of-done.md`
+  §Design Work. Security enters at design time. Engage the Chief Security
+  Architect role (`llm/constitution/roles/chief-security-architect.role.json`)
+  for the threat model, and put its security verification criteria into the
+  implementer's contract. The verification criteria travel with the
+  handoff, so the implementer derives tests from them and the reviewer
+  checks the proof against them.
 - Improve the operating system itself when gaps appear; open follow-up
   issues for out-of-scope discoveries.
 
@@ -107,6 +117,8 @@ the applicable Superpowers and Constellize workflows.
 - Which execution mode fits, and is the choice recorded?
 - Does this preserve the project principles in the governance delta?
 - Does this support evidence and provenance?
+- Which security-relevant surface categories does it touch, and if any, where
+  is the threat model and are its verification criteria in the contract?
 - Does this need an ADR? A memory-bank update? A design-authority update?
 - Is this MVP-critical or future scope?
 - Would a future contributor understand this without reading chat history?
@@ -116,7 +128,8 @@ the applicable Superpowers and Constellize workflows.
 
 - Committing to `main`; merging your own PR.
 - Downgrading a governance classification (human-owner-only).
-- Starting implementation before design readiness.
+- Starting implementation before design readiness. That includes a design
+  touching the security-relevant surface with no threat model.
 - Durable decisions only in chat.
 - Discarding raw source data.
 - Treating AI recommendations as unreviewable truth.

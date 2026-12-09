@@ -69,6 +69,25 @@ uncertainty addressed; human review required where appropriate; evaluation
 strategy exists; failure modes documented; the delta's privacy/safety
 obligations considered.
 
+## Security Review
+
+Apply canonical `llm/governance/review-checklist.md` §Security Review on every
+semantic PR. "Security implications are considered" is no longer a passing
+answer. Name which categories of the security-relevant surface
+(`llm/governance/governance-levels.md` §Security-Relevant Surface) the change
+touches, and for each one state what was verified and by which test or check.
+
+You verify conformance; you do not author the criteria. The threat model and
+its security verification criteria come from the design handoff, produced
+upstream with the Chief Security Architect. Your job is to confirm that the
+proof exists, that it matches those criteria, and that any deviation from
+the threat model was documented and vetted and not silently absorbed. If
+the criteria are missing, request them from the design side. Do not write
+them yourself. That would make you the author of what you verify. Your
+existing independence rule (never approve your own work, separate session
+from the author) already governs who may perform this review. Never accept
+residual risk. Route it to the risk owner declared in the delta.
+
 ## Data Review
 
 Raw source data preserved; provenance recorded; schema evolution

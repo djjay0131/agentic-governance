@@ -1,7 +1,7 @@
 # Definition of Done
 
 Status: Active
-Last updated: 2026-07-11
+Last updated: 2026-12-09
 Owner: Project owner (canonical governance)
 
 ## Purpose
@@ -36,6 +36,15 @@ Design work is done when:
 - [ ] It aligns with the project's design-authority document.
 - [ ] Cross-references are included.
 - [ ] ADR candidates are identified.
+- [ ] Only when the design touches the security-relevant surface
+      (`llm/governance/governance-levels.md` §Security-Relevant Surface):
+      it contains a threat model, and a heading alone does not count. The
+      threat model names the categories touched, the trust boundaries, the
+      assets at each boundary, the threats and abuse cases against them,
+      the mitigation chosen for each, and the security verification
+      criteria the implementation must prove. Residual risk is listed for
+      the risk owner's decision (delta §Security Baseline), not accepted in
+      the document.
 - [ ] Memory-bank updates are included if project context changed.
 - [ ] The PR has been reviewed.
 
@@ -69,6 +78,12 @@ Implementation work is done when:
 - [ ] Relevant design docs/ADRs exist.
 - [ ] Code is reviewed through PR.
 - [ ] Tests or validation steps are included.
+- [ ] Only when the change touches the security-relevant surface
+      (`llm/governance/governance-levels.md` §Security-Relevant Surface):
+      security verification evidence is recorded. That means, for each
+      verification criterion in the design handoff, the test or check that
+      proves it and its result, plus every deviation from the threat model
+      with its documented vetting.
 - [ ] Documentation is updated.
 - [ ] Data/security/privacy impacts are documented.
 - [ ] Memory bank is updated if the project state changed.

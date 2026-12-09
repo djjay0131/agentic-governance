@@ -26,7 +26,7 @@ follow-up section, not here.
 | G-1 | Model selection for delegated agents | BACKLOG | Govern *which model* a subagent runs on, the way Modes 1–3 already govern how many agents and what shape. |
 | G-2 | `establish` should make governance checks a *required* status check | IMPLEMENTED | The skill wires the check, then leaves it advisory — so no adopted repo actually blocks a merge on it. Built as the [governance gate](../specs/2026-12-02-governance-gate-design.md). |
 | G-3 | Human verification of claims | SPECIFIED | The package governs *process* exhaustively and *outcome* nowhere — an agent's own say-so is what marks work complete. |
-| G-5 | Security baseline for adopters | BACKLOG (candidate) | SSDF and OpenSSF Scorecard are the weakest-covered sources in the standards pilot; most items could be installed by `establish` and checked. |
+| G-5 | Security baseline for adopters | DRAFT, held (branch `feat/chief-security-architect`, design `llm/specs/2026-12-09-chief-security-architect-design.md`; held for agentic-protocol `agent.schema.json`) | SSDF and OpenSSF Scorecard are the weakest-covered sources in the standards pilot; most items could be installed by `establish` and checked. |
 | G-6 | Governance measurement | BACKLOG (candidate) | The canon claims to spend human review only where it changes meaning, and measures nothing that would show it. |
 | G-7 | Risk register | BACKLOG (candidate) | Risks are listed per deliverable and never tracked, treated or closed. |
 | G-8 | Agent provenance and supplier policy | BACKLOG (candidate) | Extends G-1: which model, harness and plugin produced an artifact is unrecorded, and model vendors and plugins are ungoverned. |

@@ -145,6 +145,52 @@ verified (not assumed) — e.g. via `gh api`. Cover at least:]
 - Hardening path: [what would convert convention into platform
   enforcement, and what blocks it]
 
+## Security Baseline
+
+This repo's security facts, declared once. The canon defines when security
+evidence is required (agentic-governance `llm/governance/governance-levels.md`
+§Security-Relevant Surface); this table binds who owns the risk and what
+this repo has in place. `governance-checks.mjs --security` reads it
+(`plugin/scripts/README.md` §Checks). Changing this section is L2 or above
+and needs the risk owner's approval (`governance-levels.md` §Security Baseline
+Changes).
+
+**Every field must be answered.** "not applicable, because <reason>" is a
+valid answer for every field except the risk owner. A bare "n/a" is not: the
+reason is the answer. This is what lets a paper repo or a docs repo pass a
+baseline built for products without pretending to be one.
+
+- **Risk owner** — one named human who accepts or rejects residual risk. Never
+  an agent, role, or team, and never "not applicable".
+- **Security surface** — which of the nine categories in §Security-Relevant
+  Surface this repo touches, or "not applicable, because ...".
+- **Threat model** — its path in backticks, or "none, because ...".
+- **Lockfile required** — "yes", or "not applicable, because ...".
+- **Update tool** — `dependabot`, `renovate`, or another tool with its config
+  path in backticks; or "not applicable, because ...".
+- **Patch SLA** — days to patch by severity (critical / high / medium / low).
+- **Secret handling** — where secrets live and how they reach the code.
+- **Secure coding standard** — the one in force, e.g. OWASP ASVS level 1.
+- **Security testing** — what runs, and where.
+- **Vulnerability intake** — starts with "external" (SECURITY.md then
+  required), "internal", or "not applicable, because ...".
+- **Exclusions** — what this baseline deliberately does not cover, each with
+  its reason; or "none".
+
+| Field | Answer |
+|---|---|
+| Risk owner | [name and handle] |
+| Security surface | [categories touched] |
+| Threat model | [`path`, or none, because ...] |
+| Lockfile required | [yes, or not applicable, because ...] |
+| Update tool | [dependabot / renovate / tool and `config path`] |
+| Patch SLA | [critical N days, high N days, medium N days, low N days] |
+| Secret handling | [...] |
+| Secure coding standard | [...] |
+| Security testing | [...] |
+| Vulnerability intake | [external: channel / internal: ... / not applicable, because ...] |
+| Exclusions | [none, or each exclusion with its reason] |
+
 ## Steward Activation Status
 
 Status: INACTIVE

@@ -1,7 +1,7 @@
 # Governance Levels
 
 Status: Active
-Last updated: 2026-07-11
+Last updated: 2026-12-09
 Owner: Project owner (canonical governance)
 Applies to: all repos adopting agentic-governance (see each repo's `llm/governance/governance-delta.md`)
 
@@ -10,8 +10,10 @@ Applies to: all repos adopting agentic-governance (see each repo's `llm/governan
 This document is the single source of truth for the governance
 classification model: the four levels (L0–L3), the semantic vs non-semantic
 test, the conservative default, the closed L0 category list, mixed-level
-classification, escalation and reclassification rules, and level-aware merge
-authority. Other documents cite this one; they must not restate this policy.
+classification, escalation and reclassification rules, level-aware merge
+authority, and the security-relevant surface that decides when security
+evidence is required. Other documents cite this one; they must not restate
+this policy.
 
 The goal is to spend human review only where it changes meaning: every
 change is classified before merge, human attention is reserved for changes
@@ -129,6 +131,55 @@ A PR that touches multiple levels is classified at the **highest** level it
 touches (L3 > L2 > L1 > L0). A single L1 sentence in an otherwise
 administrative PR makes the whole PR L1. Authors should split administrative
 housekeeping out of semantic PRs so the L0 lane stays usable.
+
+## Security-Relevant Surface
+
+This section is the single definition of when security evidence is
+**required**. Other documents cite it and must not restate or extend it
+locally. It exists so that the classification is mechanical rather than a
+matter of judgment: a change touches the surface if it touches any of the
+nine categories below, and that is the whole test.
+
+1. Authentication or authorization
+2. Cryptography or token handling
+3. Secret storage or retrieval
+4. Dependency manifests and lockfiles
+5. CI workflow permissions and triggers
+6. Network boundaries and data egress
+7. Deserialization, eval, or dynamic code loading
+8. File upload and path handling
+9. Subprocess invocation with external input
+
+This is where OWASP belongs in the canon. "Follow the OWASP Top 10" cannot be
+verified. What the canon can verify is whether a change falls in a category
+where weaknesses of those kinds originate, and whether, when it does, the
+evidence named by the Definition of Done is present. The list decides when
+evidence is owed. It does not say what the code should do, which is the
+threat model's job.
+
+When it is unclear whether a change touches a category, it does. That is
+the conservative default applied to the surface. A change touching the
+surface is semantic, and is never L0.
+
+What touching the surface triggers is defined where each obligation lives:
+
+- **Design:** the design document contains a threat model
+  (`llm/governance/definition-of-done.md` §Design Work).
+- **Implementation:** security verification evidence is recorded
+  (`llm/governance/definition-of-done.md` §Implementation Work).
+- **Review:** the reviewer names each category touched and what was verified
+  for it (`llm/governance/review-checklist.md` §Security Review).
+
+## Security Baseline Changes
+
+Any change to the `## Security Baseline` section of a repo's governance delta
+is classified **L2 or above**, never L1. The baseline declares what security
+controls are in force, and changing a security control is L2. It also needs
+the explicit approval of the **risk owner** declared in that section, recorded
+on the PR. Where the risk owner is the project owner, one approval satisfies
+both requirements. A change that names a new risk owner needs approval from
+both the outgoing and the incoming owner. Like every delta change, it is
+permanently outside the L0 lane.
 
 ## Review and Audit Requirements per Level
 

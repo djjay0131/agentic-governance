@@ -175,6 +175,13 @@ You must stop and escalate to human review — never proceeding, never
     a path correction. Adding
     or changing a path in the delta's `## Repository Layout` block is the
     same: the delta is permanently deny-listed from L0.
+12. Any diff line touches the delta's `## Security Baseline` section,
+    including a "harmless" reformat. Security Baseline changes are **L2 or
+    above** and need the approval of the risk owner that section declares
+    (canonical `llm/governance/governance-levels.md` §Security Baseline
+    Changes). Classify it at least L2 and route it to that risk owner. A
+    change that touches the security-relevant surface (same document,
+    §Security-Relevant Surface) is likewise never L0.
 
 Escalation is cheap; a misclassified semantic change is not. When
 escalating, state what you found, why it is (or may be) semantic, and stop.

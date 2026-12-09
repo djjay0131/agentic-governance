@@ -1,7 +1,7 @@
 # Review Checklist
 
 Status: Active
-Last updated: 2026-07-11
+Last updated: 2026-12-09
 Owner: Project owner (canonical governance)
 
 ## Purpose
@@ -17,7 +17,7 @@ changes to this checklist instead.
 This checklist applies to all semantic (L1–L3) PRs. It does not apply to
 L0 fast-track PRs, which are audited solely against the eligibility
 conditions and path allowlist in `llm/governance/l0-fast-track.md`. Apply the
-Universal and Alignment sections to every semantic PR; apply the
+Universal, Alignment and Security Review sections to every semantic PR; apply the
 Documentation, Architecture, AI, and Implementation sections wherever the
 PR touches that kind of work (typically Documentation/Architecture for L1,
 Implementation/AI for L2, Documentation for L3).
@@ -57,7 +57,8 @@ Implementation/AI for L2, Documentation for L3).
 - [ ] Alternatives are considered.
 - [ ] Data model flexibility is preserved.
 - [ ] Raw source data is not discarded.
-- [ ] Security/privacy implications are considered.
+- [ ] Security: §Security Review below is completed.
+- [ ] Privacy implications are considered.
 
 ## AI Review
 
@@ -73,9 +74,40 @@ Implementation/AI for L2, Documentation for L3).
 - [ ] Implementation maps to approved docs.
 - [ ] Tests or validation are included.
 - [ ] Error handling is reasonable.
-- [ ] Security/privacy concerns are addressed.
+- [ ] Security: §Security Review below is completed.
+- [ ] Privacy concerns are addressed.
 - [ ] Documentation is updated.
 - [ ] Migration/data impact is explained.
+
+## Security Review
+
+Applies to every semantic PR, at every level. "Implications are considered"
+cannot be checked, so this section asks for a statement that can be wrong.
+
+- [ ] The review **names** which categories of the security-relevant surface
+      (`llm/governance/governance-levels.md` §Security-Relevant Surface) the
+      change touches, or states "none touched" and why. When it is unclear,
+      the category counts as touched.
+- [ ] For a design document or ADR touching the surface: it contains a
+      threat model meeting `llm/governance/definition-of-done.md` §Design
+      Work. A heading with nothing under it fails this.
+- [ ] For an implementation touching the surface: for **each** category
+      touched, the review states what was verified. That means which
+      verification criterion from the design handoff, and which test or
+      check proves it.
+- [ ] The implementation conforms to the threat model. Any deviation is
+      documented and was vetted, and was not silently absorbed. A deviation
+      found in review that nobody documented is Request Changes.
+- [ ] Residual risk is routed to the risk owner declared in the delta's
+      §Security Baseline. It is never accepted by an AI role, the reviewer
+      included.
+- [ ] A change to the delta's §Security Baseline is classified L2 or above
+      and carries the risk owner's approval
+      (`llm/governance/governance-levels.md` §Security Baseline Changes).
+
+The reviewer checks that the proof exists and matches. The verification
+criteria are authored upstream, in the design handoff, and the reviewer does
+not write them.
 
 ## Final Review Question
 
