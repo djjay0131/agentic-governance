@@ -15,6 +15,7 @@
 //   node governance-checks.mjs                        # default checks (all PRs)
 //   node governance-checks.mjs --l0                   # + fast-track checks
 //   node governance-checks.mjs --layout               # + declared-layout check
+//   node governance-checks.mjs --security             # + G-5 security baseline checks
 //   node governance-checks.mjs --l0 --cert-file f.md  # cert from file (else stdin)
 //   node governance-checks.mjs --delta llm/governance/governance-delta.md  # delta path override
 //   node governance-checks.mjs --adr-dir llm/governance/adr                # ADR dir override
@@ -27,6 +28,7 @@ import path from 'node:path';
 const args = process.argv.slice(2);
 const l0Mode = args.includes('--l0');
 const layoutMode = args.includes('--layout');
+const securityMode = args.includes('--security');
 function argValue(flag, fallback) {
   const i = args.indexOf(flag);
   return i >= 0 ? args[i + 1] : fallback;
@@ -689,6 +691,474 @@ function checkCert() {
   return failures;
 }
 
+// ---------- security checks (--security): the G-5 security baseline ----------
+//
+// Design: llm/specs/2026-12-09-chief-security-architect-design.md §Layer 2.
+//
+// These checks read the working tree and local git ONLY. No network, no CVE
+// feed, no vulnerability database, no advisory API. That is deliberate, and
+// for the same reason the v0.6.0 checks refuse to print a bare PASS: a check
+// that silently passes when it cannot reach its facts is worse than no check.
+// Everything below is decidable from files the repo itself carries, so a
+// result means the same thing offline, in CI, and on a fork.
+//
+// Two of the five checks (workflows, secrets) are universal: they run whatever
+// the delta says, because a write-all token or a committed private key is a
+// defect in a paper repo too. The other three (delta, policy, deps) read the
+// delta's `## Security Baseline` table, and SKIP — loudly, naming why — when
+// they cannot read the fact they depend on.
+
+function trackedFiles() {
+  return git('ls-files', '-z').split('\0').filter(Boolean);
+}
+
+// Field labels of the `| Field | Answer |` table in the delta's
+// `## Security Baseline` section (llm/governance/governance-delta-template.md).
+// Matched case-insensitively against the first cell. Order is report order.
+const SECURITY_FIELDS = [
+  ['riskOwner', 'Risk owner'],
+  ['surface', 'Security surface'],
+  ['threatModel', 'Threat model'],
+  ['lockfile', 'Lockfile required'],
+  ['updateTool', 'Update tool'],
+  ['patchSla', 'Patch SLA'],
+  ['secrets', 'Secret handling'],
+  ['codingStandard', 'Secure coding standard'],
+  ['testing', 'Security testing'],
+  ['intake', 'Vulnerability intake'],
+  ['exclusions', 'Exclusions'],
+];
+
+const NOT_APPLICABLE = /^(not applicable|n\/a|none)\b/i;
+const stripMd = (s) => s.replace(/\*\*/g, '').trim();
+const backtickedPath = (s) => {
+  const m = s.match(/`([^`\s]+)`/);
+  return m ? m[1].replace(/\/+$/, '') : null;
+};
+
+// Parses the Security Baseline section. Never throws; the shape it returns
+// tells each check what it can and cannot verify.
+function readSecurityBaseline() {
+  const out = { hasDelta: false, hasSection: false, hasTable: false, fields: {} };
+  const abs = path.join(ROOT, DELTA);
+  if (!fs.existsSync(abs)) return out;
+  out.hasDelta = true;
+  const lines = read(abs).split('\n');
+  const start = lines.findIndex((l) => /^##\s+Security Baseline\s*$/i.test(l.trim()));
+  if (start < 0) return out;
+  out.hasSection = true;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^##\s+\S/.test(lines[i])) { end = i; break; }
+  }
+  for (const line of lines.slice(start + 1, end)) {
+    if (!line.trim().startsWith('|')) continue;
+    if (/^[\s|:-]+$/.test(line.trim())) continue; // separator row
+    const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+    const label = stripMd(cells[0]).replace(/`/g, '').toLowerCase();
+    if (label === 'field') { out.hasTable = true; continue; }
+    const field = SECURITY_FIELDS.find(([, l]) => l.toLowerCase() === label);
+    if (field && !(field[0] in out.fields)) out.fields[field[0]] = stripMd(cells.slice(1).join(' | '));
+  }
+  return out;
+}
+
+const isPlaceholder = (s) =>
+  s === '' || /^\[.*\]$/.test(s) || /<[^>]*>/.test(s) || /^(tbd|todo|\?+|-+|…|\.\.\.)$/i.test(s);
+const isNotApplicable = (s) => NOT_APPLICABLE.test(s);
+
+// Returns null when the answer is acceptable, else the reason it is not.
+// "not applicable, because <reason>" is valid for every field except the
+// risk owner. A bare "n/a" is not: the reason is the answer.
+function securityAnswerProblem(key, v) {
+  if (v === undefined) return 'row missing';
+  if (isPlaceholder(v)) return 'unanswered (empty or still the template placeholder)';
+  if (key === 'exclusions' && /^none\.?$/i.test(v)) return null; // "no exclusions" is a complete answer
+  if (key === 'riskOwner') {
+    if (isNotApplicable(v)) return 'must name a human; a risk owner is never "not applicable"';
+    // Cannot prove a name is a person; can reject the obvious non-persons.
+    if (/\b(claude|agents?|ai|bots?|chief[\s-]+\w+|steward|team|committee|tbd)\b/i.test(v)) {
+      return 'must name one accountable human, not a role, team or agent';
+    }
+    return null;
+  }
+  if (isNotApplicable(v)) {
+    return /\bbecause\b\s*\S+(?:\s+\S+){2,}/i.test(v)
+      ? null
+      : 'a "not applicable"/"none" answer must give its reason: "not applicable, because <reason>"';
+  }
+  // Field grammars the dependent checks need to read mechanically.
+  if (key === 'lockfile' && !/^yes\b/i.test(v)) return 'must start with "yes" or "not applicable, because ..."';
+  if (key === 'intake' && !/^(external|internal)\b/i.test(v)) {
+    return 'must start with "external", "internal", or "not applicable, because ..."';
+  }
+  if (key === 'updateTool' && !/\b(dependabot|renovate)\b/i.test(v) && !backtickedPath(v)) {
+    return 'name dependabot or renovate, or give the tool\'s config path in backticks, so security.deps can verify it';
+  }
+  if (key === 'threatModel') {
+    const p = backtickedPath(v);
+    if (!p) return 'give the threat model path in backticks, or "none, because ..."';
+    if (!fs.existsSync(path.join(ROOT, p))) return `declares "${p}", which does not exist`;
+  }
+  return null;
+}
+
+let SECURITY_BASELINE_CACHE = null;
+const securityBaseline = () => (SECURITY_BASELINE_CACHE ??= readSecurityBaseline());
+
+// ---- security.delta ----
+
+function checkSecurityDelta() {
+  const b = securityBaseline();
+  if (!b.hasDelta) {
+    return { skipped: `no governance delta at "${DELTA}": no Security Baseline was checked. Pass --delta <path> if this repo's delta lives elsewhere.` };
+  }
+  if (!b.hasSection) {
+    return [`${DELTA}: no "## Security Baseline" section — add it from llm/governance/governance-delta-template.md. "not applicable, because ..." is a valid answer for every field except the risk owner.`];
+  }
+  if (!b.hasTable) {
+    return [`${DELTA} §Security Baseline: no "| Field | Answer |" table parsed, so no field could be read`];
+  }
+  const failures = [];
+  for (const [key, label] of SECURITY_FIELDS) {
+    const problem = securityAnswerProblem(key, b.fields[key]);
+    if (problem) failures.push(`${DELTA} §Security Baseline: "${label}" — ${problem}`);
+  }
+  return failures;
+}
+
+// ---- security.policy ----
+
+// The three locations GitHub itself recognizes for a security policy.
+const SECURITY_POLICY_PATHS = ['SECURITY.md', '.github/SECURITY.md', 'docs/SECURITY.md'];
+
+function checkSecurityPolicy() {
+  const b = securityBaseline();
+  const intake = b.fields.intake;
+  if (!b.hasDelta || !b.hasSection || securityAnswerProblem('intake', intake)) {
+    return { skipped: `the delta declares no readable "Vulnerability intake" answer (see security.delta), so whether SECURITY.md is required could not be decided` };
+  }
+  if (!/^external\b/i.test(intake)) {
+    return { skipped: `the delta declares no external vulnerability intake ("${intake.slice(0, 60)}"): SECURITY.md is not required, nothing was checked` };
+  }
+  const found = SECURITY_POLICY_PATHS.find((p) => fs.existsSync(path.join(ROOT, p)));
+  if (!found) {
+    return [`the delta declares external vulnerability intake, but no security policy exists at ${SECURITY_POLICY_PATHS.join(', ')}`];
+  }
+  if (read(path.join(ROOT, found)).trim() === '') return [`${found}: exists but is empty`];
+  return [];
+}
+
+// ---- security.workflows ----
+
+// A deliberately small YAML reader: GitHub workflow files are regular enough
+// that indentation and keys answer every question these checks ask, and a
+// dependency-free checker cannot pull in a YAML library. Comments are
+// stripped; block-scalar bodies (`run: |`) are skipped for key lookups, so a
+// shell script that happens to say "permissions:" is not read as a key.
+function stripYamlComment(line) {
+  let inS = false;
+  let inD = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === "'" && !inD) inS = !inS;
+    else if (c === '"' && !inS) inD = !inD;
+    else if (c === '#' && !inS && !inD && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i).replace(/\s+$/, '');
+  }
+  return line.replace(/\s+$/, '');
+}
+const indentOf = (l) => l.match(/^ */)[0].length;
+function yamlKeyLines(text) {
+  const out = [];
+  let blockIndent = -1;
+  text.split('\n').forEach((raw, i) => {
+    const l = stripYamlComment(raw);
+    if (l.trim() === '') return;
+    if (blockIndent >= 0) {
+      if (indentOf(l) > blockIndent) return;
+      blockIndent = -1;
+    }
+    out.push({ n: i + 1, l });
+    if (/:\s*[|>][+-]?\d*\s*$/.test(l)) blockIndent = indentOf(l);
+  });
+  return out;
+}
+// The top-level mapping entry `key:` and the lines nested under it.
+function yamlTopBlock(ls, key) {
+  const re = new RegExp(`^['"]?${key}['"]?\\s*:`);
+  const i = ls.findIndex((x) => indentOf(x.l) === 0 && re.test(x.l));
+  if (i < 0) return null;
+  let end = ls.length;
+  for (let k = i + 1; k < ls.length; k++) if (indentOf(ls[k].l) === 0) { end = k; break; }
+  return { head: ls[i], body: ls.slice(i + 1, end) };
+}
+const inlineValue = (l) => l.slice(l.indexOf(':') + 1).trim();
+
+// GitHub-owned actions are exempt from SHA pinning: GitHub already runs the
+// runner, so pinning its own actions narrows no trust boundary. Every other
+// owner is third-party and must pin a full commit SHA, because a tag is
+// mutable and whoever controls it controls the job.
+const FIRST_PARTY_ACTION_OWNERS = ['actions', 'github'];
+
+// Expressions that name the pull request's head (attacker-controlled) code.
+const PR_HEAD_REF = /github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref|refs\/pull\/[^\s'"]*\/(head|merge)/;
+
+function checkWorkflowFile(file, text) {
+  const failures = [];
+  const ls = yamlKeyLines(text);
+
+  // 1. Permissions: a top-level block, or one on every job.
+  const top = yamlTopBlock(ls, 'permissions');
+  if (top) {
+    const v = inlineValue(top.head.l);
+    if (/^write-all\b/.test(v)) {
+      failures.push(`${file}:${top.head.n}: top-level "permissions: write-all" — declare the minimal scopes instead`);
+    } else {
+      const writes = [];
+      const flow = v.match(/^\{(.*)\}$/);
+      if (flow) for (const m of flow[1].matchAll(/([\w-]+)\s*:\s*write\b/g)) writes.push(m[1]);
+      for (const x of top.body) { const m = x.l.match(/^\s*([\w-]+)\s*:\s*write\b/); if (m) writes.push(m[1]); }
+      if (writes.length) {
+        failures.push(`${file}:${top.head.n}: top-level permissions grant write (${writes.join(', ')}) to every job — grant write only on the job that needs it`);
+      }
+    }
+  }
+  const jobs = yamlTopBlock(ls, 'jobs');
+  if (jobs && jobs.body.length) {
+    const jobIndent = indentOf(jobs.body[0].l);
+    const heads = jobs.body.map((x, i) => [x, i]).filter(([x]) => indentOf(x.l) === jobIndent);
+    heads.forEach(([head, i], h) => {
+      const name = head.l.trim().replace(/:.*$/, '').replace(/^['"]|['"]$/g, '');
+      const end = h + 1 < heads.length ? heads[h + 1][1] : jobs.body.length;
+      const body = jobs.body.slice(i + 1, end);
+      const childIndent = body.length ? indentOf(body[0].l) : -1;
+      const perm = body.find((x) => indentOf(x.l) === childIndent && /^\s*permissions\s*:/.test(x.l));
+      if (perm && /^write-all\b/.test(inlineValue(perm.l))) {
+        failures.push(`${file}:${perm.n}: job "${name}" uses "permissions: write-all" — declare the minimal scopes instead`);
+      }
+      if (!top && !perm) {
+        failures.push(`${file}:${head.n}: job "${name}" declares no permissions: block and the workflow has no top-level one, so it gets the repository's default token scope (possibly write-all)`);
+      }
+    });
+  }
+
+  // 2. pull_request_target that checks out the PR head. Raw lines, not
+  // yamlKeyLines: the dangerous checkout is just as often inside a `run:`
+  // script as in an actions/checkout `ref:`.
+  const on = yamlTopBlock(ls, 'on');
+  const triggers = on ? [on.head, ...on.body].map((x) => x.l).join('\n') : '';
+  if (/\bpull_request_target\b/.test(triggers)) {
+    text.split('\n').forEach((raw, i) => {
+      const l = stripYamlComment(raw);
+      if (!PR_HEAD_REF.test(l)) return;
+      if (/^\s*-?\s*ref\s*:/.test(l) || /\b(git\s+(checkout|fetch|switch|pull)|gh\s+pr\s+checkout)\b/.test(l)) {
+        failures.push(`${file}:${i + 1}: pull_request_target workflow checks out the pull request head — untrusted code would run with a privileged token and repository secrets`);
+      }
+    });
+    for (const [i, raw] of text.split('\n').entries()) {
+      if (/\bgh\s+pr\s+checkout\b/.test(stripYamlComment(raw)) && !PR_HEAD_REF.test(raw)) {
+        failures.push(`${file}:${i + 1}: pull_request_target workflow runs "gh pr checkout" — untrusted code would run with a privileged token and repository secrets`);
+      }
+    }
+  }
+
+  failures.push(...checkActionPins(file, ls));
+  return failures;
+}
+
+function checkActionPins(file, ls) {
+  const failures = [];
+  for (const x of ls) {
+    const m = x.l.match(/^\s*(?:-\s+)?uses\s*:\s*['"]?([^'"\s]+)['"]?\s*$/);
+    if (!m) continue;
+    const ref = m[1];
+    if (ref.startsWith('./')) continue; // local action or reusable workflow in this repo
+    if (ref.startsWith('docker://')) {
+      if (!/@sha256:[0-9a-f]{64}$/.test(ref)) failures.push(`${file}:${x.n}: ${ref} is not pinned to an image digest (@sha256:...)`);
+      continue;
+    }
+    const at = ref.lastIndexOf('@');
+    const owner = ref.split('/')[0].toLowerCase();
+    if (FIRST_PARTY_ACTION_OWNERS.includes(owner)) continue;
+    const version = at < 0 ? '' : ref.slice(at + 1);
+    if (!/^[0-9a-f]{40}$/.test(version)) {
+      failures.push(`${file}:${x.n}: third-party action ${ref} is ${at < 0 ? 'unpinned' : `pinned to "${version}"`}, not a full 40-character commit SHA`);
+    }
+  }
+  return failures;
+}
+
+function checkSecurityWorkflows() {
+  const tracked = trackedFiles();
+  const workflows = tracked.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f));
+  // Local composite actions can call third-party actions too: pin-check them.
+  const actions = tracked.filter((f) => /^\.github\/.*(^|\/)action\.ya?ml$/.test(f) && !workflows.includes(f));
+  if (workflows.length === 0 && actions.length === 0) {
+    return { skipped: 'no tracked workflow files under .github/workflows/: no workflow was checked' };
+  }
+  const failures = [];
+  for (const f of workflows) {
+    if (fs.existsSync(path.join(ROOT, f))) failures.push(...checkWorkflowFile(f, read(path.join(ROOT, f))));
+  }
+  for (const f of actions) {
+    if (fs.existsSync(path.join(ROOT, f))) failures.push(...checkActionPins(f, yamlKeyLines(read(path.join(ROOT, f)))));
+  }
+  return failures;
+}
+
+// ---- security.deps ----
+
+// Manifest basename -> lockfiles that satisfy it. A lockfile in the manifest's
+// own directory or any ancestor counts (npm/pnpm/yarn and Cargo workspaces put
+// one lockfile at the workspace root). Only TRACKED lockfiles count: the
+// point is that the resolved tree is reproducible from the commit.
+const LOCKFILES = {
+  'package.json': ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb'],
+  'Pipfile': ['Pipfile.lock'],
+  'pyproject.toml': ['poetry.lock', 'uv.lock', 'pdm.lock', 'Pipfile.lock'],
+  'Cargo.toml': ['Cargo.lock'],
+  'go.mod': ['go.sum'],
+  'Gemfile': ['Gemfile.lock'],
+  'composer.json': ['composer.lock'],
+};
+
+// A manifest that declares no dependencies needs no lockfile: a pyproject.toml
+// that only configures a linter, a go.mod with no require, a package.json
+// that only holds scripts. Flagging those would teach people to ignore this.
+function declaresDependencies(file, text) {
+  const base = path.posix.basename(file);
+  if (base === 'package.json' || base === 'composer.json') {
+    try {
+      const j = JSON.parse(text);
+      const keys = base === 'package.json' ? ['dependencies', 'devDependencies', 'optionalDependencies'] : ['require', 'require-dev'];
+      return keys.some((k) => j[k] && Object.keys(j[k]).length > 0);
+    } catch { return true; } // unparseable: assume it does, and let the lockfile question stand
+  }
+  if (base === 'pyproject.toml') return /^\s*dependencies\s*=\s*\[\s*["']/m.test(text) || /^\[tool\.poetry\.(dev-)?dependencies\]/m.test(text);
+  if (base === 'go.mod') return /^\s*require\b/m.test(text);
+  if (base === 'Cargo.toml') return /^\[(dev-|build-)?dependencies\]/m.test(text) || /^\[workspace\.dependencies\]/m.test(text);
+  return true; // Pipfile, Gemfile: their only purpose is declaring dependencies
+}
+
+const DEPENDABOT_PATHS = ['.github/dependabot.yml', '.github/dependabot.yaml'];
+const RENOVATE_PATHS = [
+  'renovate.json', 'renovate.json5', '.github/renovate.json', '.github/renovate.json5',
+  '.gitlab/renovate.json', '.gitlab/renovate.json5', '.renovaterc', '.renovaterc.json', '.renovaterc.json5',
+];
+
+function checkSecurityDeps() {
+  const b = securityBaseline();
+  const lock = b.fields.lockfile;
+  const tool = b.fields.updateTool;
+  const readable = (k, v) => b.hasSection && !securityAnswerProblem(k, v);
+  if (!b.hasDelta || !readable('lockfile', lock) || !readable('updateTool', tool)) {
+    return { skipped: 'the delta declares no readable "Lockfile required" and "Update tool" answers (see security.delta), so what is required could not be decided' };
+  }
+  const lockRequired = /^yes\b/i.test(lock);
+  const toolRequired = !isNotApplicable(tool);
+  if (!lockRequired && !toolRequired) {
+    return { skipped: 'the delta requires neither a lockfile nor an update tool: nothing was checked' };
+  }
+  const tracked = trackedFiles();
+  const trackedSet = new Set(tracked);
+  const failures = [];
+  let verified = 0;
+  if (lockRequired) {
+    const manifests = tracked.filter((f) => {
+      if (!(path.posix.basename(f) in LOCKFILES)) return false;
+      if (/(^|\/)(node_modules|vendor)\//.test(f)) return false;
+      const abs = path.join(ROOT, f);
+      return fs.existsSync(abs) && declaresDependencies(f, read(abs));
+    });
+    for (const m of manifests) {
+      verified++;
+      const names = LOCKFILES[path.posix.basename(m)];
+      let dir = path.posix.dirname(m);
+      let found = false;
+      for (;;) {
+        if (names.some((n) => trackedSet.has(dir === '.' ? n : `${dir}/${n}`))) { found = true; break; }
+        if (dir === '.') break;
+        dir = path.posix.dirname(dir);
+      }
+      if (!found) failures.push(`${m}: declares dependencies but no tracked lockfile (${names.join(' | ')}) in its directory or any ancestor`);
+    }
+  }
+  if (toolRequired) {
+    verified++;
+    const declared = backtickedPath(tool);
+    let candidates = [];
+    if (declared) candidates = [declared];
+    else if (/\bdependabot\b/i.test(tool)) candidates = DEPENDABOT_PATHS;
+    else if (/\brenovate\b/i.test(tool)) candidates = RENOVATE_PATHS;
+    const hasRenovateKey = /\brenovate\b/i.test(tool) && !declared && trackedSet.has('package.json') &&
+      (() => { try { return 'renovate' in JSON.parse(read(path.join(ROOT, 'package.json'))); } catch { return false; } })();
+    if (!candidates.some((c) => trackedSet.has(c)) && !hasRenovateKey) {
+      failures.push(`the delta declares update tool "${tool.slice(0, 60)}", but no tracked config exists at ${candidates.join(', ')}`);
+    }
+  }
+  if (verified === 0) {
+    return { skipped: 'a lockfile is required but no tracked manifest declares dependencies, and no update tool is required: nothing was checked' };
+  }
+  return failures;
+}
+
+// ---- security.secrets ----
+
+// High-confidence patterns only: each has a fixed, vendor-assigned prefix or
+// framing, so a match is almost never a coincidence. Generic "high entropy
+// string" detection is deliberately absent — it is the false-positive engine
+// that teaches people to ignore a scanner. This is not a replacement for a
+// secret-scanning service; it is the floor every repo can run offline.
+const SECRET_RULES = [
+  ['aws-access-key-id', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
+  ['github-token', /\bgh[pousr]_[A-Za-z0-9]{36,}\b/],
+  ['github-fine-grained-pat', /\bgithub_pat_[A-Za-z0-9_]{60,}\b/],
+  ['private-key', /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/],
+  ['slack-token', /\bxox[abposr]-[0-9A-Za-z-]{10,}/],
+  ['stripe-live-key', /\b[sr]k_live_[0-9A-Za-z]{24,}\b/],
+  ['google-api-key', /\bAIza[0-9A-Za-z_-]{35}\b/],
+  ['anthropic-api-key', /\bsk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_-]{20,}/],
+  ['openai-api-key', /\bsk-[A-Za-z0-9_-]*T3BlbkFJ[A-Za-z0-9_-]+/],
+  ['npm-token', /\bnpm_[A-Za-z0-9]{36}\b/],
+];
+// A line carrying this marker is exempt. The exemption is visible in the diff
+// and therefore reviewable, which is the point: suppression is a decision.
+const SECRET_ALLOW_MARKER = 'security: allow-secret';
+const SECRET_SCAN_MAX_BYTES = 5 * 1024 * 1024;
+
+function checkSecuritySecrets() {
+  const failures = [];
+  const oversized = [];
+  for (const f of trackedFiles()) {
+    const abs = path.join(ROOT, f);
+    let st;
+    try { st = fs.lstatSync(abs); } catch { continue; } // tracked but deleted in the worktree
+    if (!st.isFile()) continue; // symlinks, submodules
+    // Binary test first, from the head of the file only, so a large PDF or
+    // dataset is skipped as binary rather than reported as unscanned text.
+    const head = Buffer.alloc(Math.min(8000, st.size));
+    const fd = fs.openSync(abs, 'r');
+    try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
+    if (head.includes(0)) continue; // binary
+    if (st.size > SECRET_SCAN_MAX_BYTES) { oversized.push(f); continue; }
+    fs.readFileSync(abs, 'utf8').split('\n').forEach((line, i) => {
+      if (line.includes(SECRET_ALLOW_MARKER)) return;
+      for (const [rule, re] of SECRET_RULES) {
+        const m = line.match(re);
+        if (m && !m[0].includes('EXAMPLE')) {
+          // Never print the value: the report goes to CI logs.
+          failures.push(`${f}:${i + 1}: matches ${rule} (value not printed)`);
+          break;
+        }
+      }
+    });
+  }
+  if (oversized.length) {
+    failures.push(...oversized.map((f) => `${f}: larger than ${SECRET_SCAN_MAX_BYTES} bytes, NOT scanned — exclude it from the repo or scan it with a dedicated tool`));
+  }
+  return failures;
+}
+
 // ---------- runner ----------
 
 const checks = [
@@ -697,6 +1167,17 @@ const checks = [
   ['adr-status', checkAdrStatus],
 ];
 if (layoutMode) checks.push(['layout', checkLayout]);
+// Workflows first: it is the highest-value check of the five (a write-all token
+// or a pull_request_target head checkout is directly exploitable).
+if (securityMode) {
+  checks.push(
+    ['security.workflows', checkSecurityWorkflows],
+    ['security.secrets', checkSecuritySecrets],
+    ['security.delta', checkSecurityDelta],
+    ['security.policy', checkSecurityPolicy],
+    ['security.deps', checkSecurityDeps],
+  );
+}
 if (l0Mode) checks.push(['l0-paths', checkL0Paths], ['cert-present', checkCert]);
 
 // A check returns an array of failures, or `{ skipped: reason }` when it could

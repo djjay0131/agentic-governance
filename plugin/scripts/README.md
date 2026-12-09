@@ -64,11 +64,14 @@ node governance-checks.mjs --layout
 node governance-checks.mjs --l0 --cert-file pr-body.md
 gh pr view <n> --json body -q .body | node governance-checks.mjs --l0
 
+# Security mode — the G-5 security baseline (adds the five security.* checks):
+node governance-checks.mjs --security
+
 # Overrides:
 node governance-checks.mjs --delta llm/governance/governance-delta.md --adr-dir llm/governance/adr --base origin/main
 ```
 
-`--layout` and `--l0` are additive: each appends its checks to the default
+`--layout`, `--security` and `--l0` are additive: each appends its checks to the default
 set rather than replacing it.
 
 Exit code is 0 only when every check passes; each check prints
@@ -158,6 +161,51 @@ Default mode:
 6. **cert-present** — the PR body (from `--cert-file <path>`, else stdin)
    contains the `Administrative Change Certification` heading and all
    seven declarations, each present and checked (`[x]`).
+
+`--security` mode additionally runs the G-5 security baseline
+(`llm/specs/2026-12-09-chief-security-architect-design.md` §Layer 2). It
+reads the working tree and local git **only**: no network, no CVE feed, no
+vulnerability database. A check that cannot reach its facts SKIPs and says
+why. It never reports PASS in that case.
+
+7. **security.workflows** — for every tracked `.github/workflows/*.y{a,}ml`:
+   (a) a `permissions:` block at top level or on every job, with no
+   `write-all` and no write scope at top level (grant write on the job that
+   needs it); (b) no `pull_request_target` workflow that checks out the pull
+   request head (`ref:` naming the head, or `git checkout|fetch|switch|pull`
+   / `gh pr checkout` of it); (c) every third-party action pinned to a full
+   40-character commit SHA, and every `docker://` action to an `@sha256:`
+   digest. GitHub-owned actions (`actions/*`, `github/*`) and local `./`
+   actions are exempt from pinning. Local composite actions under `.github/`
+   are pin-checked too. Block-scalar bodies (`run: |`) are not read as keys.
+   SKIPs when there are no workflow files.
+8. **security.secrets** — no tracked text file matches a high-confidence
+   secret pattern: AWS access key ID, GitHub token or fine-grained PAT,
+   private-key block, Slack token, Stripe live key, Google API key,
+   Anthropic or OpenAI API key, npm token. Matches containing `EXAMPLE` are
+   ignored. A line carrying `security: allow-secret` is exempt, and the
+   marker is visible in review. The matched value is **never printed**.
+   Binaries are skipped. A text file over 5 MiB is reported as unscanned and
+   is never silently passed.
+9. **security.delta** — the delta has a `## Security Baseline` section whose
+   `| Field | Answer |` table answers all eleven fields
+   (`llm/governance/governance-delta-template.md` §Security Baseline).
+   "not applicable, because <reason>" is valid for every field except the
+   risk owner. A bare "n/a", an empty cell, or a bracketed template
+   placeholder fails. Field grammars it enforces: the risk owner is not an
+   agent, role or team; a threat-model path in backticks exists; "Lockfile
+   required" starts with `yes`; "Vulnerability intake" starts with
+   `external` or `internal`; "Update tool" names dependabot or renovate or
+   gives a backticked config path. SKIPs when there is no delta.
+10. **security.policy** — when the delta declares `external` vulnerability
+    intake, a non-empty `SECURITY.md` exists at the root, `.github/` or
+    `docs/`. Otherwise SKIPs, since the file is not required.
+11. **security.deps** — where the delta requires a lockfile, every tracked
+    manifest that declares dependencies (`package.json`, `pyproject.toml`,
+    `Pipfile`, `Cargo.toml`, `go.mod`, `Gemfile`, `composer.json`) has a
+    tracked lockfile in its directory or an ancestor (workspaces). Where the
+    delta requires an update tool, its config is tracked (dependabot,
+    renovate, or the declared path). SKIPs when the delta requires neither.
 
 ## Allowlist Parsing Convention
 
