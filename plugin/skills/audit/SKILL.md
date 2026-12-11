@@ -97,14 +97,20 @@ uses: an absent slot is not a violation, an undeclared path is.
       is not an enforced gate, and a repo records a version as installed
       only after `verify` passes. A 403 is **`platform cannot enforce`** and
       a finding; a 404 is **not protected** and a finding. Report either
-      honestly — never as a passing SKIP.
+      honestly — never as a passing SKIP. From v0.11 `verify` expects two
+      required contexts, the gate check run and `owner-approval`, and reports
+      that required approving reviews are 0 because the built-in approval rule
+      is replaced by `owner-approval` (`llm/specs/2026-12-11-owner-approval-design.md`).
+      A repo missing either caller workflow, or missing either required
+      context, is a finding.
 
    Report (b) as **blocking** where the repo's delta claims the Issue → branch
    → PR flow is enforced — that claim is false without automation — and as
    should-fix otherwise. Then report separately whether the check is a
    **required status check**: running is not the same as blocking, and a
-   visible-but-advisory check is the next gap up (backlog G-2). Note that
-   requiring a context before its workflow has ever reported makes GitHub
+   visible-but-advisory check is the next gap up (backlog G-2). From v0.11
+   there are two: the gate check run and `owner-approval`; report each. Note
+   that requiring a context before its workflow has ever reported makes GitHub
    treat it as permanently pending and blocks every merge, so the correct
    order is always workflow first, required-check second.
 
@@ -113,7 +119,9 @@ uses: an absent slot is not a violation, an undeclared path is.
    (pointer-first, no local policy) exist. Branch protection on `main`
    matches canonical `llm/governance/branch-protection.md` or the delta's
    Platform Enforcement Reality honestly records why not
-   (`gh api repos/{owner}/{repo}/branches/main/protection`). Label taxonomy
+   (`gh api repos/{owner}/{repo}/branches/main/protection`). With v0.11 the
+   built-in approval rule staying off is correct, not a finding: the
+   `owner-approval` status replaces it. Label taxonomy
    instantiated (`gh label list` vs canonical `llm/governance/labels.md` +
    delta milestones + the four `gov-L*` labels).
 

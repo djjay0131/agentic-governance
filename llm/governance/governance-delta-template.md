@@ -133,7 +133,12 @@ deny <adr dir>/0000-template.md
 verified (not assumed) — e.g. via `gh api`. Cover at least:]
 
 - Branch protection on `main`: [available/unavailable; configured rules]
-- Required status checks: [available/unavailable]
+- Required status checks: [available/unavailable — from v0.11 both the gate
+  check run and `owner-approval` are required]
+- Owner-approval status: [computed by the default-branch evaluator; success for
+  owner-authored pull requests, otherwise only for an owner approval of the
+  current head. GitHub's built-in approval rule stays off (0 required reviews);
+  record the exact live result.]
 - Gate verification: [result of `node <canon>/plugin/scripts/gate/gate.mjs
   verify --repo <owner>/<name>` and its date — every piece PASS, or the exact
   FAIL piece; a 403 is `platform cannot enforce`, a 404 is not protected, and

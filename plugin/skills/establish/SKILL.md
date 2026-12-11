@@ -325,23 +325,33 @@ value declared in step 2.
      `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate/gate.mjs" files --repo
      <owner>/<name> --canon-ref <canon HEAD SHA>`. This writes
      `.github/workflows/governance-gate.yml` (pinned to the full canon
-     commit SHA) and the managed `.github/CODEOWNERS` block, so both are
-     reviewed and merged with the version bump. `gate plan` shows the same
-     intent without changing anything.
+     commit SHA), the managed `.github/CODEOWNERS` block, and the two
+     owner-approval callers (`.github/workflows/owner-approval.yml` and
+     `.github/workflows/owner-approval-signal.yml`), so all of it is reviewed
+     and merged with the version bump. `gate plan` shows the same intent
+     without changing anything. For an organization-owned repo, pass
+     `--approval-owner <user>` so the evaluator knows whose approval counts;
+     a team is refused.
    - **After that PR merges.** Run
      `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate/gate.mjs" protect --repo
-     <owner>/<name>`. It refuses unless the required context has reported
-     on the default-branch head, then applies classic branch protection and
-     `delete_branch_on_merge: true`, then runs `verify`. To inspect the
-     exact payload first, use `protect --dry-run`.
+     <owner>/<name>`. It refuses unless the gate context has reported on the
+     default-branch head and both owner-approval caller files exist on the
+     default branch (the `owner-approval` status is posted on pull-request
+     heads, not the default-branch head), then applies classic branch
+     protection with both required contexts and `delete_branch_on_merge:
+     true`, then runs `verify`. To inspect the exact payload first, use
+     `protect --dry-run`.
    - **Record the new version as installed only after `gate verify` passes.**
      A wired-but-advisory gate is not installed. A 403 is a **FAIL —
      platform cannot enforce**; record that honestly in the delta's Platform
      Enforcement Reality. A 404 means the branch is not protected and is
      also a FAIL. Never turn either into a passing SKIP.
-     `delete_branch_on_merge` is a repository setting, not branch
-     protection, so it is available on every plan even where protection
-     403s; set it directly with
+     From v0.11 the built-in approval rule stays off (0 required reviews,
+     code-owner review off) because it forbids self-approval and would
+     deadlock the owner's own and his agents' pull requests; the
+     `owner-approval` status replaces it. `delete_branch_on_merge` is a
+     repository setting, not branch protection, so it is available on every
+     plan even where protection 403s; set it directly with
      `gh api -X PATCH repos/{owner}/{repo} -f delete_branch_on_merge=true`
      when protection cannot be applied.
 

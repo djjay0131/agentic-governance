@@ -1,7 +1,7 @@
 # Feature Catalog — Master Index
 
 Status: Active
-Last updated: 2026-11-09
+Last updated: 2026-12-11
 Owner: Project owner (canonical governance)
 
 Single source of truth for every capability spec'd or proposed for this
@@ -32,6 +32,7 @@ follow-up section, not here.
 | G-8 | Agent provenance and supplier policy | BACKLOG (candidate) | Extends G-1: which model, harness and plugin produced an artifact is unrecorded, and model vendors and plugins are ungoverned. |
 | G-9 | Release governance for adopters | BACKLOG (candidate) | Canon versions itself carefully and sets no release, build or integrity rules for the repos that adopt it. |
 | G-10 | Incident response | BACKLOG (candidate) | Only an emergency-repair exception exists; no incident intake, communication or post-incident review. |
+| G-11 | Owner approval for non-owner pull requests | IMPLEMENTED | Built-in required approvals deadlock a repo whose agents all act as the owner; a trusted `owner-approval` status replaces them. Built as the [owner-approval check](../specs/2026-12-11-owner-approval-design.md). |
 
 ---
 
@@ -251,6 +252,29 @@ Format (the shape table, and condition 10's definition of independence
 as temporal and artifactual); `llm/governance/definition-of-done.md`;
 `llm/memory_bank/systemPatterns.md` §5 (canon must not learn about
 adopters).
+
+---
+
+## G-11 · Owner approval for non-owner pull requests
+
+Status: **IMPLEMENTED** — built in v0.11.0. Design:
+[`2026-12-11-owner-approval-design.md`](../specs/2026-12-11-owner-approval-design.md).
+
+**Problem.** GitHub's built-in required-approval rule applies to every pull
+request and cannot be satisfied by the author. Every agent session opens pull
+requests as the owner, so requiring one approval blocked the owner's own and his
+agents' work; the rule was disabled and then bound nobody, including student
+collaborators.
+
+**Resolution.** A second required status, `owner-approval`, computed by a
+default-branch workflow from API data only. It is success for an owner-authored
+pull request; otherwise success only when the owner's latest effective review is
+`APPROVED` on the current head SHA. It posts a commit status rather than relying
+on a job name, re-evaluates every open pull request on `workflow_run` and a
+6-hour schedule, and makes ownership changes visible in the description. The
+built-in approval rule stays off, with the reason recorded in the spec and
+`gate-spec.json`. Deliberate forgery by a write collaborator remains residual
+risk, stated plainly in the spec.
 
 ---
 
