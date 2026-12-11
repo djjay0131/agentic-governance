@@ -1,0 +1,83 @@
+name: owner-approval
+
+# Reusable workflow called by an adopter's owner-approval.yml. It is loaded from
+# the default branch by the caller's pull_request_target, workflow_run and
+# schedule triggers, so a contributor cannot rewrite it inside a pull request.
+# It reads GitHub API data only and never checks out, builds or runs pull request
+# code. See llm/specs/2026-12-11-owner-approval-design.md.
+
+on:
+  workflow_call:
+    inputs:
+      canon-ref:
+        description: Full 40-character commit SHA of agentic-governance to run.
+        required: true
+        type: string
+      owner:
+        description: Repository owner login for organization-owned repos (a user, never a team).
+        required: false
+        default: ""
+        type: string
+      delta-path:
+        description: Path to the calling repo's governance delta.
+        required: false
+        default: llm/governance/governance-delta.md
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  owner-approval:
+    name: owner-approval
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate canon-ref
+        # Refuse a branch or tag before any git call, exactly as the gate does.
+        env:
+          CANON_REF: ${{ inputs.canon-ref }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$CANON_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "FAIL canon-ref: expected a full 40-character lowercase hex commit SHA, got '$CANON_REF'"
+            exit 1
+          fi
+          echo "PASS canon-ref: $CANON_REF is a full commit SHA"
+
+      - name: Fetch agentic-governance at canon-ref
+        # Plain git into the runner temp directory. The evaluator is canon code,
+        # not the caller's copy, and no pull-request ref is ever fetched.
+        env:
+          CANON_REF: ${{ inputs.canon-ref }}
+          CANON_DIR: ${{ runner.temp }}/agentic-governance
+        run: |
+          set -euo pipefail
+          git init -q "$CANON_DIR"
+          git -C "$CANON_DIR" remote add origin https://github.com/djjay0131/agentic-governance.git
+          git -C "$CANON_DIR" fetch --depth 1 origin "$CANON_REF"
+          git -C "$CANON_DIR" checkout -q --detach FETCH_HEAD
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Evaluate owner approval
+        # Inputs and event values reach the script through the environment only.
+        # With no pull-request number (workflow_run, schedule) the evaluator
+        # re-evaluates every open pull request.
+        env:
+          CANON_DIR: ${{ runner.temp }}/agentic-governance
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER_INPUT: ${{ inputs.owner }}
+          DELTA_PATH: ${{ inputs.delta-path }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          args=(evaluate --repo "$REPO" --delta "$DELTA_PATH")
+          if [ -n "${OWNER_INPUT:-}" ]; then args+=(--owner "$OWNER_INPUT"); fi
+          if [ -n "${PR_NUMBER:-}" ]; then args+=(--pr "$PR_NUMBER"); fi
+          node "$CANON_DIR/plugin/scripts/gate/owner-approval.mjs" "${args[@]}"

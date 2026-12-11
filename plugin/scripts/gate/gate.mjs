@@ -36,6 +36,7 @@ const platform = flag('--platform', 'github');
 const repo = flag('--repo', null);
 const branch = flag('--branch', SPEC.defaultBranch);
 const deltaRel = flag('--delta', 'llm/governance/governance-delta.md');
+const approvalOwner = flag('--approval-owner', null);
 
 function gitRoot() {
   return execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
@@ -58,7 +59,7 @@ function protectionPayload() {
   return {
     required_status_checks: {
       strict: false,
-      contexts: [SPEC.requiredStatusCheckContext],
+      contexts: SPEC.requiredStatusCheckContexts,
     },
     enforce_admins: SPEC.enforceAdmins,
     required_pull_request_reviews: {
@@ -102,6 +103,64 @@ function callerWorkflow() {
     `      canon-ref: ${canonRef}`,
     '      check-args: "--layout"',
     `      delta-path: ${deltaRel}`,
+    '',
+  ].join('\n');
+}
+
+function ownerApprovalCallerWorkflow() {
+  const lines = [
+    'name: owner-approval',
+    'on:',
+    '  pull_request_target:',
+    '    types: [opened, synchronize, reopened, ready_for_review, edited]',
+    '  workflow_run:',
+    `    workflows: ["${SPEC.ownerApproval.signalWorkflowName}"]`,
+    '    types: [completed]',
+    '  schedule:',
+    "    - cron: '0 */6 * * *'",
+    '',
+    'permissions:',
+    '  contents: read',
+    '  pull-requests: read',
+    '  statuses: write',
+    '',
+    'jobs:',
+    '  owner-approval:',
+    '    name: owner-approval',
+    `    uses: ${SPEC.ownerApproval.reusableWorkflow}@${canonRef}`,
+    '    with:',
+    `      canon-ref: ${canonRef}`,
+    `      delta-path: ${deltaRel}`,
+  ];
+  if (approvalOwner) {
+    let value = approvalOwner.trim().replace(/^@/, '');
+    if (value.includes('/')) {
+      throw new Error(`--approval-owner must be a user, not a team: "${approvalOwner}"`);
+    }
+    lines.push(`      owner: "${value}"`);
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+function ownerApprovalSignalWorkflow() {
+  return [
+    `name: ${SPEC.ownerApproval.signalWorkflowName}`,
+    'on:',
+    '  pull_request_review:',
+    '    types: [submitted, dismissed, edited]',
+    '',
+    'permissions: {}',
+    '',
+    'jobs:',
+    '  signal:',
+    `    name: ${SPEC.ownerApproval.signalWorkflowName}`,
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '      - name: Signal',
+    '        # This workflow exists only to trigger the evaluator through',
+    '        # workflow_run. It never touches the token and does no work.',
+    '        run: echo "review event recorded"',
     '',
   ].join('\n');
 }
@@ -160,6 +219,8 @@ function requireCanonRef() {
 function printPlan(root) {
   const workflowPath = SPEC.callerWorkflowPath;
   const codeownersPath = SPEC.codeownersPath;
+  const approvalPath = SPEC.ownerApproval.callerWorkflowPath;
+  const signalPath = SPEC.ownerApproval.signalWorkflowPath;
   const workflowAbs = path.join(root, workflowPath);
   const codeownersAbs = path.join(root, codeownersPath);
   const existing = fs.existsSync(codeownersAbs) ? fs.readFileSync(codeownersAbs, 'utf8') : '';
@@ -169,6 +230,8 @@ function printPlan(root) {
       path: codeownersPath,
       action: plannedAction(codeownersAbs, withManagedBlock(existing, codeownersBody(root))),
     },
+    { path: approvalPath, action: plannedAction(path.join(root, approvalPath), ownerApprovalCallerWorkflow()) },
+    { path: signalPath, action: plannedAction(path.join(root, signalPath), ownerApprovalSignalWorkflow()) },
   ];
   const payload = protectionPayload();
   const out = {
@@ -190,8 +253,8 @@ function printPlan(root) {
   for (const f of files) console.log(`  ${f.action.padEnd(9)} ${f.path}`);
   console.log(
     `  protect   ${branch}: pull request required, ${SPEC.requiredPullRequestReviews.requiredApprovingReviewCount} approving review, ` +
-      `code owner review, stale approvals dismissed, conversation resolution, ` +
-      `force pushes and deletions blocked, required context "${SPEC.requiredStatusCheckContext}"`
+      `code owner review off, stale approvals dismissed, conversation resolution, ` +
+      `force pushes and deletions blocked, required contexts "${SPEC.requiredStatusCheckContexts.join('", "')}"`
   );
   console.log(`  repo      delete_branch_on_merge=${SPEC.deleteBranchOnMerge}`);
 }
@@ -209,12 +272,16 @@ function commandFiles() {
   const root = gitRoot();
   const workflowAbs = path.join(root, SPEC.callerWorkflowPath);
   const codeownersAbs = path.join(root, SPEC.codeownersPath);
+  const approvalAbs = path.join(root, SPEC.ownerApproval.callerWorkflowPath);
+  const signalAbs = path.join(root, SPEC.ownerApproval.signalWorkflowPath);
   const existing = fs.existsSync(codeownersAbs) ? fs.readFileSync(codeownersAbs, 'utf8') : '';
   const workflowAction = writeIfChanged(workflowAbs, callerWorkflow());
   const codeownersAction = writeIfChanged(
     codeownersAbs,
     withManagedBlock(existing, codeownersBody(root))
   );
+  const approvalAction = writeIfChanged(approvalAbs, ownerApprovalCallerWorkflow());
+  const signalAction = writeIfChanged(signalAbs, ownerApprovalSignalWorkflow());
   const out = {
     command: 'files',
     repo,
@@ -222,6 +289,8 @@ function commandFiles() {
     files: [
       { path: SPEC.callerWorkflowPath, action: workflowAction },
       { path: SPEC.codeownersPath, action: codeownersAction },
+      { path: SPEC.ownerApproval.callerWorkflowPath, action: approvalAction },
+      { path: SPEC.ownerApproval.signalWorkflowPath, action: signalAction },
     ],
   };
   if (jsonMode) {
@@ -268,13 +337,21 @@ function runVerify(driver) {
   const pr = p.required_pull_request_reviews;
   const wantCount = SPEC.requiredPullRequestReviews.requiredApprovingReviewCount;
   const haveCount = pr ? pr.required_approving_review_count ?? 0 : 0;
+  const haveCodeOwners = pr ? pr.require_code_owner_reviews === true : false;
+  const ownerApprovalOn = SPEC.ownerApproval && SPEC.ownerApproval.enabled === true;
   add('pull request required', !!pr);
   add(
     'required approving reviews',
-    !!pr && haveCount >= wantCount,
-    `live ${pr ? haveCount : 'missing'}, spec ${wantCount}`
+    !!pr && (ownerApprovalOn ? haveCount === wantCount : haveCount >= wantCount),
+    ownerApprovalOn
+      ? `live ${pr ? haveCount : 'missing'}, expected ${wantCount} when owner-approval is enabled`
+      : `live ${pr ? haveCount : 'missing'}, spec ${wantCount}`
   );
-  add('code owner review required', !!pr && pr.require_code_owner_reviews === true);
+  add(
+    'code owner review required',
+    !!pr && haveCodeOwners === SPEC.requiredPullRequestReviews.requireCodeOwnerReviews,
+    `live ${pr ? haveCodeOwners : 'missing'}, spec ${SPEC.requiredPullRequestReviews.requireCodeOwnerReviews}`
+  );
   add('stale approvals dismissed', !!pr && pr.dismiss_stale_reviews === true);
   add(
     'conversation resolution required',
@@ -291,11 +368,13 @@ function runVerify(driver) {
       : `live ${JSON.stringify(p.enforce_admins)} (stricter than the spec is allowed)`
   );
   const contexts = requiredContexts(p);
-  add(
-    `required status check "${SPEC.requiredStatusCheckContext}"`,
-    contexts.includes(SPEC.requiredStatusCheckContext),
-    `live contexts: ${contexts.join(', ') || 'none'}`
-  );
+  for (const context of SPEC.requiredStatusCheckContexts) {
+    add(
+      `required status check "${context}"`,
+      contexts.includes(context),
+      `live contexts: ${contexts.join(', ') || 'none'}`
+    );
+  }
 
   const repoInfo = driver.getRepo(repo);
   if (!repoInfo.ok) {
@@ -391,6 +470,34 @@ function commandProtect(driver) {
     return 1;
   }
 
+  if (SPEC.ownerApproval && SPEC.ownerApproval.enabled === true) {
+    const requiredFiles = [
+      SPEC.ownerApproval.callerWorkflowPath,
+      SPEC.ownerApproval.signalWorkflowPath,
+    ];
+    const missing = [];
+    for (const filePath of requiredFiles) {
+      const file = driver.getFileContents(repo, filePath, branch);
+      if (!file.ok || !file.data || !file.data.content) missing.push(filePath);
+    }
+    if (missing.length > 0) {
+      console.error(
+        `FAIL  the owner-approval caller workflows are not both present on ${branch}: ${missing.join(', ')}.`
+      );
+      console.error(
+        `      "${SPEC.ownerApproval.statusContext}" is posted on pull-request heads, not on the`
+      );
+      console.error(
+        `      default-branch head, so this check verifies the callers exist on ${branch} instead.`
+      );
+      console.error(
+        '      Workflow first, required check second: merge `gate files`, then run `gate protect`.'
+      );
+      console.error('      Nothing was changed.');
+      return 1;
+    }
+  }
+
   const applied = driver.applyProtection(repo, branch, payload);
   if (!applied.ok) {
     const why = applied.status === 403 ? 'platform cannot enforce' : applied.error || 'protection update failed';
@@ -419,7 +526,7 @@ function usage() {
   console.error(
     'usage: gate.mjs <plan|files|protect|verify> --repo owner/name ' +
       '[--platform github] [--branch main] [--canon-ref SHA] ' +
-      '[--owner name|@name|org/team] [--delta path] [--dry-run] [--json]'
+      '[--owner name|@name|org/team] [--approval-owner user] [--delta path] [--dry-run] [--json]'
   );
 }
 

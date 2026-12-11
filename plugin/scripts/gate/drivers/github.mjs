@@ -56,6 +56,10 @@ export function getProtection(repo, branch) {
   return apiJson(['api', `repos/${repo}/branches/${branch}/protection`]);
 }
 
+export function getFileContents(repo, filePath, ref) {
+  return apiJson(['api', `repos/${repo}/contents/${filePath}?ref=${ref}`]);
+}
+
 export function getRepo(repo) {
   return apiJson(['api', `repos/${repo}`]);
 }

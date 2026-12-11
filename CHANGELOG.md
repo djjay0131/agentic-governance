@@ -1,5 +1,85 @@
 # Changelog
 
+## 0.11.0 — 2026-12-11
+
+### The approval rule bound nobody, because it bound everybody
+GitHub's built-in required-approval rule applies to every pull request, and
+GitHub forbids approving your own. Every agent session opens pull requests under
+the owner's account, so one required approval meant the owner could not merge his
+own or his agents' work. The rule was turned off — approvals 0, code-owner review
+off — and after that no approval bound anyone, including student collaborators.
+Turning it back on deadlocks the owner; leaving it off trusts everyone.
+
+v0.11 replaces it with a second required status, `owner-approval`, computed by
+trusted code on the default branch:
+
+- **Owner-authored pull requests pass.** The rule is a pure function in
+  `plugin/scripts/gate/owner-approval.mjs`; the status description says
+  `authored by owner`.
+- **Everyone else needs the owner's approval of the current head.** Take the
+  owner's reviews in submitted order, ignore `COMMENTED` and `DISMISSED`, and
+  accept the latest only when it is `APPROVED` and its `commit_id` equals the
+  head SHA. A later `CHANGES_REQUESTED` cancels an approval; a new commit drops
+  it back to failure.
+- **Drafts are evaluated the same way**, because a draft is still a pull
+  request.
+
+### The evaluator runs only from code the pull request cannot rewrite
+A `pull_request` or `pull_request_review` workflow runs the pull request's own
+copy, so a contributor could rewrite the evaluator. The evaluator therefore runs
+only from `pull_request_target`, `workflow_run`, and `schedule` — triggers GitHub
+loads from the default branch. It never checks out, builds or runs pull request
+code; it reads only API data. A separate `pull_request_review` workflow does
+nothing except exist and succeed (`permissions: {}`, no token access), and the
+evaluator listens to it through `workflow_run`. On `workflow_run` and a 6-hour
+`schedule` it re-evaluates every open pull request, so it never depends on the
+signal run carrying a number.
+
+### A status, not a job name
+`pull_request_target` runs against the base commit, so its job name does not
+describe the pull request head. The evaluator posts a commit status with the
+Statuses API on the head SHA at context `owner-approval`, success or failure,
+with a one-line reason. The evaluator job itself succeeds whenever it ran
+correctly; the status is the signal. `gate protect` requires both the gate check
+run and `owner-approval`. For `owner-approval` the ordering check is different:
+that status is posted on pull-request heads, so `protect` refuses, changing
+nothing, until both caller workflows exist on the default branch.
+
+### Ownership changes are visible, not a separate bypass
+If a non-owner pull request touches `.github/` or any owned control-plane path,
+the description says so, and the status is failure until the owner approves the
+current head — the same rule as any other change. No extra bypass was added.
+
+### Built-in approvals stay off, on purpose
+`gate-spec.json` now defaults to 0 required approving reviews and code-owner
+review off, with the reason recorded. `verify` reports that 0 is the expected
+count while `ownerApproval` is enabled. Every other protection piece is
+unchanged: pull request required, stale approvals dismissed, conversation
+resolution, force pushes and deletions blocked, admin enforcement off by
+default, and `delete_branch_on_merge`.
+
+### What this does not prevent
+A collaborator with write access can push a branch containing their own workflow
+that posts a forged `owner-approval` status with that run's token. This design
+does not prevent deliberate forgery by a write collaborator. It prevents the
+accidental and agent-driven paths and makes forgery visible. Full prevention
+needs either required code-owner review on `.github/` with a separate identity
+for agents, or a GitHub App as the only allowed status source. That residual risk
+is stated in `llm/specs/2026-12-11-owner-approval-design.md`.
+
+### Tests, no network, and a mutation
+`plugin/scripts/gate/owner-approval.test.mjs` covers the pure rule (owner
+authored, no reviews, approval on head, approval on an older commit, a later
+change request, an ignored comment after approval, a dismissed approval, and a
+non-owner approval), the tamper description, the exact status payload, the
+re-evaluate-all path posting one status per open pull request, both generated
+callers and idempotency, and the workflow safety checks: no pull request
+checkout, no `refs/pull` or `head_ref`, and no input or event interpolation into
+a run script. `gate.test.mjs` gains the two required contexts, the missing-caller
+refusal, and the missing-`owner-approval` verify failure. A mutation that accepts
+any approval regardless of `commit_id` makes the suite fail; it was reverted
+before the release.
+
 ## 0.10.0 — 2026-12-02
 
 ### The gate was advisory because nothing required it

@@ -27,6 +27,9 @@ jobs:
         # The gate installer/protector/verifier. Runs against a fake `gh` and
         # scratch repos; never applies branch protection to any real repo.
         run: node plugin/scripts/gate/gate.test.mjs
+      - name: Owner-approval evaluator tests
+        # The pure approval rule and the API-only evaluator. No network.
+        run: node plugin/scripts/gate/owner-approval.test.mjs
       - name: Study harness tests (E1 scorer)
         run: node plugin/scripts/study/score.test.mjs
       - name: Study harness tests (E2 GovFault)

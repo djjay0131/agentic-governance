@@ -1,7 +1,7 @@
 # Branch Protection
 
 Status: Active
-Last updated: 2026-12-02
+Last updated: 2026-12-11
 Owner: Project owner (canonical governance)
 
 ## Purpose
@@ -18,24 +18,34 @@ treats everything else as convention-enforced.
 Protect `main` with:
 
 - Require pull request before merging.
-- Require approvals before merging.
-- Dismiss stale approvals when new commits are pushed.
-- Require review from CODEOWNERS when configured.
 - Require conversation resolution before merging.
 - Prevent force pushes.
 - Prevent deletions.
+- Require two statuses: the governance check run and `owner-approval`.
+
+GitHub's built-in approval rule stays **off** (0 required approving reviews,
+code-owner review off). It applies to every pull request and forbids approving
+your own, so with every agent session acting as the owner it deadlocks the owner
+and his agents. `owner-approval` replaces it: success for an owner-authored pull
+request, and for any other author success only when the owner approved the
+current head SHA (`llm/specs/2026-12-11-owner-approval-design.md`). Dismiss stale
+approvals when new commits are pushed; `owner-approval` binds the approval to the
+head commit, so a new commit drops it back to failure until re-approved.
 
 ## Gate Verification
 
 From v0.10 the installer is `plugin/scripts/gate/gate.mjs` (see
-`plugin/scripts/gate/README.md`). `gate files` writes the caller workflow and
-the managed CODEOWNERS block for review. `gate protect` applies these rules only
-after the required context has already reported on the default-branch head —
-**workflow first, required check second** — and then runs `gate verify`. `gate
-verify` reads the live settings back and prints PASS or FAIL per piece, exiting
-0 only when every piece passes. A 403 is `FAIL — platform cannot enforce`; a 404
-is `FAIL — not protected`. Neither is a passing SKIP. Record the last verified
-result in the delta's Platform Enforcement Reality.
+`plugin/scripts/gate/README.md`). From v0.11 `gate files` writes the gate caller,
+the managed CODEOWNERS block, and the owner-approval evaluator and signal
+callers for review. `gate protect` applies these rules only after the gate
+context has already reported on the default-branch head — **workflow first,
+required check second** — and after both owner-approval caller files exist on
+the default branch (its status is posted on pull-request heads, not the
+default-branch head). It then runs `gate verify`, which reads the live settings
+back and prints PASS or FAIL per piece, exiting 0 only when every piece passes.
+A 403 is `FAIL — platform cannot enforce`; a 404 is `FAIL — not protected`.
+Neither is a passing SKIP. Record the last verified result in the delta's
+Platform Enforcement Reality.
 
 ## Merge Strategy
 
@@ -63,7 +73,11 @@ Rule).
 ## Required Status Checks
 
 Add the project's CI checks as required once they exist (tests, lint, type
-checks, markdown lint, security scans, AI evaluation tests as applicable).
+checks, markdown lint, security scans, AI evaluation tests as applicable). The
+governance gate adds two: the gate check run (`governance-gate /
+governance-gate`) and `owner-approval` (v0.11). Requiring a context before its
+workflow has ever reported makes GitHub treat it as permanently pending, so the
+order is always workflow first, required check second.
 
 ## Branch Cleanup
 

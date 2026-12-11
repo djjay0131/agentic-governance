@@ -16,6 +16,12 @@ const GATE = fileURLToPath(new URL('./gate.mjs', import.meta.url));
 const SPEC = JSON.parse(fs.readFileSync(fileURLToPath(new URL('./gate-spec.json', import.meta.url)), 'utf8'));
 const REUSABLE = fileURLToPath(new URL('../../../.github/workflows/governance-gate-reusable.yml', import.meta.url));
 const CONTEXT = `${SPEC.callerJob} / ${SPEC.calledJob}`;
+const APPROVAL_CONTEXT = SPEC.ownerApproval.statusContext;
+const CONTEXTS = SPEC.requiredStatusCheckContexts;
+const CALLER_FILES = {
+  [SPEC.ownerApproval.callerWorkflowPath]: 'name: owner-approval\n',
+  [SPEC.ownerApproval.signalWorkflowPath]: 'name: owner-approval-signal\n',
+};
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 let failed = 0;
 
@@ -42,6 +48,13 @@ function ok(obj) { process.stdout.write(JSON.stringify(obj)); }
 if (endpoint.endsWith('/check-runs')) {
   if (scenario.checkStatus) err(scenario.checkStatus);
   ok({ check_runs: (scenario.checkRuns || []).map(function (n) { return { name: n }; }) });
+} else if (endpoint.indexOf('/contents/') !== -1) {
+  const p = endpoint.replace(/^repos\/[^/]+\/[^/]+\/contents\//, '').split('?')[0];
+  if (scenario.contents && scenario.contents[p]) {
+    ok({ content: Buffer.from(scenario.contents[p]).toString('base64'), encoding: 'base64' });
+  } else {
+    err(404);
+  }
 } else if (method === 'PUT' && endpoint.endsWith('/protection')) {
   fs.writeFileSync(state + '/put.json', body || '');
   if (scenario.putStatus) err(scenario.putStatus);
@@ -144,11 +157,11 @@ ${lines}
 
 const baseProtection = () => ({
   required_pull_request_reviews: {
-    required_approving_review_count: 1,
-    require_code_owner_reviews: true,
+    required_approving_review_count: 0,
+    require_code_owner_reviews: false,
     dismiss_stale_reviews: true,
   },
-  required_status_checks: { strict: false, contexts: [CONTEXT] },
+  required_status_checks: { strict: false, contexts: [...CONTEXTS] },
   required_conversation_resolution: { enabled: true },
   allow_force_pushes: { enabled: false },
   allow_deletions: { enabled: false },
@@ -177,6 +190,19 @@ const baseProtection = () => ({
     SPEC.requiredStatusCheckContextReason
   );
   check(
+    'spec requires both the gate check and owner-approval',
+    JSON.stringify(CONTEXTS) === JSON.stringify([CONTEXT, APPROVAL_CONTEXT]),
+    JSON.stringify(CONTEXTS)
+  );
+  check(
+    'spec turns the built-in approval rule off with a recorded reason',
+    SPEC.requiredPullRequestReviews.requiredApprovingReviewCount === 0 &&
+      SPEC.requiredPullRequestReviews.requireCodeOwnerReviews === false &&
+      typeof SPEC.requiredPullRequestReviewsReason === 'string' &&
+      SPEC.requiredPullRequestReviewsReason.length > 0,
+    JSON.stringify(SPEC.requiredPullRequestReviews)
+  );
+  check(
     'reusable workflow job is named calledJob',
     new RegExp(`\\njobs:\\s*\\n  ${SPEC.calledJob}:\\n    name: ${SPEC.calledJob}\\n`).test(reusable),
     reusable
@@ -199,6 +225,12 @@ const baseProtection = () => ({
       !fs.existsSync(path.join(dir, '.github/CODEOWNERS')),
     out
   );
+  check(
+    'plan writes neither owner-approval caller',
+    !fs.existsSync(path.join(dir, SPEC.ownerApproval.callerWorkflowPath)) &&
+      !fs.existsSync(path.join(dir, SPEC.ownerApproval.signalWorkflowPath)),
+    out
+  );
   check('plan makes no gh call at all', log.length === 0, JSON.stringify(log));
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -218,6 +250,8 @@ const baseProtection = () => ({
   const codeownersPath = path.join(dir, '.github/CODEOWNERS');
   const workflow1 = fs.readFileSync(workflowPath, 'utf8');
   const codeowners1 = fs.readFileSync(codeownersPath, 'utf8');
+  const approvalPath = path.join(dir, SPEC.ownerApproval.callerWorkflowPath);
+  const signalPath = path.join(dir, SPEC.ownerApproval.signalWorkflowPath);
   check('files exits 0', first.code === 0, first.out);
   check('files creates the caller workflow', /uses: djjay0131\/agentic-governance/.test(workflow1), workflow1);
   check(
@@ -228,12 +262,23 @@ const baseProtection = () => ({
   check('files passes the default delta path to the workflow', /delta-path: llm\/governance\/governance-delta\.md/.test(workflow1), workflow1);
   check('files writes a managed CODEOWNERS block', /# BEGIN agentic-governance: gate/.test(codeowners1), codeowners1);
   check('files preserves every line outside the markers', codeowners1.startsWith(outside), codeowners1);
+  check('files writes the owner-approval caller', fs.existsSync(approvalPath) && /pull_request_target:/.test(fs.readFileSync(approvalPath, 'utf8')), first.out);
+  check('files writes the owner-approval signal caller', fs.existsSync(signalPath) && /pull_request_review:/.test(fs.readFileSync(signalPath, 'utf8')), first.out);
+  const approval1 = fs.readFileSync(approvalPath, 'utf8');
+  const signal1 = fs.readFileSync(signalPath, 'utf8');
   check('files writes no gh call', first.log.length === 0, JSON.stringify(first.log));
 
   const second = runGate(dir, ['files', '--repo', 'me/proj', '--canon-ref', SHA]);
   const workflow2 = fs.readFileSync(workflowPath, 'utf8');
   const codeowners2 = fs.readFileSync(codeownersPath, 'utf8');
   check('a second files run is a no-op', workflow2 === workflow1 && codeowners2 === codeowners1, second.out);
+  check(
+    'a second files run is a no-op for both owner-approval callers',
+    fs.readFileSync(approvalPath, 'utf8') === approval1 &&
+      fs.readFileSync(signalPath, 'utf8') === signal1 &&
+      /unchanged/.test(second.out),
+    second.out
+  );
   check('the second run reports unchanged', /unchanged/.test(second.out), second.out);
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -359,6 +404,33 @@ const baseProtection = () => ({
 }
 
 // ---------------------------------------------------------------------------
+// (d3) protect refuses when the owner-approval caller files are missing on the
+// default branch. That status is posted on pull-request heads, so its ordering
+// gate is the default-branch presence of both callers, not a check run.
+// ---------------------------------------------------------------------------
+{
+  const dir = fixture({
+    'llm/governance/governance-delta.md': delta('- Governance directory: `llm/governance/`'),
+    'docs/README.md': '# artifacts\n',
+  });
+  const { code, out, log } = runGate(dir, ['protect', '--repo', 'me/proj'], {
+    checkRuns: [CONTEXT],
+    protection: baseProtection(),
+    repo: { delete_branch_on_merge: true },
+  });
+  check('protect refuses when the owner-approval callers are missing', code !== 0, out);
+  check(
+    'the refusal names the missing owner-approval caller files',
+    /owner-approval caller workflows are not both present/.test(out) &&
+      out.includes(SPEC.ownerApproval.callerWorkflowPath) &&
+      out.includes(SPEC.ownerApproval.signalWorkflowPath),
+    out
+  );
+  check('the missing-caller refusal makes no write call', writes(log).length === 0, JSON.stringify(log));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ---------------------------------------------------------------------------
 // (e) protect sends the expected payload, then verify passes.
 // ---------------------------------------------------------------------------
 {
@@ -370,15 +442,16 @@ const baseProtection = () => ({
     checkRuns: [CONTEXT],
     protection: baseProtection(),
     repo: { delete_branch_on_merge: true },
+    contents: CALLER_FILES,
   });
   check('protect exits 0 when the check has reported', code === 0, out);
   check('protect runs verify and it passes', /PASS governance gate/.test(out), out);
   check(
     'protect PUTs the expected classic protection payload',
     putBody &&
-      JSON.stringify(putBody.required_status_checks.contexts) === JSON.stringify([CONTEXT]) &&
-      putBody.required_pull_request_reviews.required_approving_review_count === 1 &&
-      putBody.required_pull_request_reviews.require_code_owner_reviews === true &&
+      JSON.stringify(putBody.required_status_checks.contexts) === JSON.stringify(CONTEXTS) &&
+      putBody.required_pull_request_reviews.required_approving_review_count === 0 &&
+      putBody.required_pull_request_reviews.require_code_owner_reviews === false &&
       putBody.required_pull_request_reviews.dismiss_stale_reviews === true &&
       putBody.required_conversation_resolution === true &&
       putBody.allow_force_pushes === false &&
@@ -451,14 +524,19 @@ const baseProtection = () => ({
 {
   const cases = [
     {
-      name: 'approvals 0',
-      mut: (p) => { p.required_pull_request_reviews.required_approving_review_count = 0; },
+      name: 'approvals 1 when the built-in rule must stay off',
+      mut: (p) => { p.required_pull_request_reviews.required_approving_review_count = 1; },
       expect: /FAIL {2}required approving reviews/,
     },
     {
-      name: 'missing required context',
-      mut: (p) => { p.required_status_checks.contexts = ['some-other-check']; },
-      expect: new RegExp(`FAIL {2}required status check "${SPEC.requiredStatusCheckContext}"`),
+      name: 'missing gate context',
+      mut: (p) => { p.required_status_checks.contexts = [APPROVAL_CONTEXT]; },
+      expect: new RegExp(`FAIL {2}required status check "${CONTEXT}"`),
+    },
+    {
+      name: 'missing owner-approval context',
+      mut: (p) => { p.required_status_checks.contexts = [CONTEXT]; },
+      expect: /FAIL {2}required status check "owner-approval"/,
     },
     {
       name: 'force pushes allowed',
