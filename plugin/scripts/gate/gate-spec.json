@@ -1,6 +1,6 @@
 {
   "id": "agentic-governance-gate",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Platform-neutral description of the enforced governance gate installed on an adopter's default branch.",
   "defaultBranch": "main",
   "protectedDefaultBranch": true,
@@ -9,11 +9,24 @@
   "calledJob": "governance-gate",
   "requiredStatusCheckContext": "governance-gate / governance-gate",
   "requiredStatusCheckContextReason": "A job inside a reusable workflow reports as '<caller job> / <called job>', so this check run is 'governance-gate / governance-gate', not the bare job name.",
+  "requiredStatusCheckContexts": [
+    "governance-gate / governance-gate",
+    "owner-approval"
+  ],
+  "ownerApproval": {
+    "enabled": true,
+    "statusContext": "owner-approval",
+    "reusableWorkflow": "djjay0131/agentic-governance/.github/workflows/owner-approval-reusable.yml",
+    "callerWorkflowPath": ".github/workflows/owner-approval.yml",
+    "signalWorkflowPath": ".github/workflows/owner-approval-signal.yml",
+    "signalWorkflowName": "owner-approval-signal"
+  },
   "requiredPullRequestReviews": {
-    "requiredApprovingReviewCount": 1,
-    "requireCodeOwnerReviews": true,
+    "requiredApprovingReviewCount": 0,
+    "requireCodeOwnerReviews": false,
     "dismissStaleReviews": true
   },
+  "requiredPullRequestReviewsReason": "GitHub's built-in required-approval rule applies to every pull request and forbids approving your own, so the owner could not merge his own or his agents' work. The owner-approval status replaces it. With ownerApproval enabled, required approving reviews are expected to be 0 and code-owner review remains off.",
   "requiredConversationResolution": true,
   "allowForcePushes": false,
   "allowDeletions": false,
