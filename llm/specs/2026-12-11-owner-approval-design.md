@@ -133,7 +133,7 @@ enabled. Every other protection piece is unchanged: pull request required,
 stale approvals dismissed, conversation resolution, force pushes and deletions
 blocked, admin enforcement off by default, and `delete_branch_on_merge`.
 
-## Residual Risk
+## Residual risk
 
 A collaborator with write access can push a branch containing their own workflow
 that posts a forged `owner-approval` status with that run's token. This design
